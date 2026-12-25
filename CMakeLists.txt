@@ -70,21 +70,35 @@ if(LEGGIBOT_LIBRERIE)
   leggibot_copia_dll(LeggiBot)
 endif()
 
-# Interfaccia grafica: si compila solo se c'è FLTK. Il programma a riga di comando non ne dipende.
+# Interfaccia grafica: usa gli oggetti AB_ della FLTK modificata, che quella standard non ha.
+# Il programma a riga di comando non ne dipende.
 find_package(FLTK CONFIG QUIET)
+set(LEGGIBOT_FLTK_AB OFF)
 if(TARGET fltk::fltk)
+  get_target_property(cartelle_fltk fltk::fltk INTERFACE_INCLUDE_DIRECTORIES)
+  foreach(cartella IN LISTS cartelle_fltk LEGGIBOT_FLTK)
+    if(EXISTS "${cartella}/FL/AB_Nav_Bar.H")
+      set(LEGGIBOT_FLTK_AB ON)
+    endif()
+  endforeach()
+endif()
+if(LEGGIBOT_FLTK_AB)
   add_executable(LeggiBotUI WIN32
     src/ui/main_ui.cpp
-    src/ui/FinestraImpostazioni.cpp
-    src/ui/FinestraPrincipale.cpp)
+    src/ui/FinestraPrincipale.cpp
+    src/ui/PaginaImpostazioni.cpp
+    src/ui/Tema.cpp)
   target_link_libraries(LeggiBotUI PRIVATE leggibot_core fltk::fltk)
+  if(WIN32)
+    target_link_libraries(LeggiBotUI PRIVATE dwmapi advapi32)
+  endif()
   # La finestra avvia LeggiBot, che deve quindi esistere nella stessa cartella.
   add_dependencies(LeggiBotUI LeggiBot)
   if(LEGGIBOT_LIBRERIE)
     leggibot_copia_dll(LeggiBotUI)
   endif()
 else()
-  message(STATUS "FLTK non trovata: l'interfaccia grafica non viene compilata")
+  message(STATUS "FLTK con gli oggetti AB_ non trovata: l'interfaccia grafica non viene compilata")
 endif()
 
 enable_testing()

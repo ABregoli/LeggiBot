@@ -43,3 +43,5 @@ try {
     Stop-Process -Id $ia.Id -ErrorAction SilentlyContinue
 }
 Write-Host "Prova reale riuscita"
+# "--verifica" finisce con un errore voluto (token finto): non deve diventare l'esito della prova.
+exit 0

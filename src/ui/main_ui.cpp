@@ -2,10 +2,12 @@
 #include <FL/Fl.H>
 #include <FL/fl_ask.H>
 
+#include <algorithm>
 #include <filesystem>
 #include <string>
 
 #include "FinestraPrincipale.h"
+#include "Tema.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -27,13 +29,17 @@ std::filesystem::path cartellaProgramma([[maybe_unused]] char** argv) {
 
 int main(int, char** argv) {
     Fl::lock();  // abilita i messaggi dagli altri thread
-    // AB_Modern c'è solo nella FLTK modificata: altrimenti si usa uno schema standard.
-    Fl::scheme("AB_Modern");
-    if (!Fl::is_scheme("AB_Modern")) Fl::scheme("gtk+");
+    leggibot::ui::tema::prepara();
     fl_message_title_default("LeggiBot");
+    fl_close = "Chiudi";
     try {
         leggibot::ui::FinestraPrincipale finestra(cartellaProgramma(argv));
+        // Sugli schermi piccoli o molto ingranditi la finestra deve starci tutta.
+        int x, y, larga, alta;
+        Fl::screen_work_area(x, y, larga, alta);
+        finestra.size(std::min(finestra.w(), larga), std::min(finestra.h(), alta - 40));
         finestra.show();
+        leggibot::ui::tema::barraDelTitolo(finestra);
         return Fl::run();
     } catch (const std::exception& e) {
         fl_alert("LeggiBot non può partire: %s", e.what());

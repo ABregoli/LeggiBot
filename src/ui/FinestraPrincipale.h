@@ -1,9 +1,10 @@
 // Finestra principale: comandi, IA locale, elenco delle leggi e registro.
 #pragma once
+#include <FL/AB_Nav_Bar.H>
+#include <FL/AB_Toast.H>
 #include <FL/Fl_Box.H>
 #include <FL/Fl_Button.H>
 #include <FL/Fl_Double_Window.H>
-#include <FL/Fl_Hold_Browser.H>
 #include <FL/Fl_Text_Buffer.H>
 #include <FL/Fl_Text_Display.H>
 
@@ -17,9 +18,13 @@
 #include <vector>
 
 #include "Configurazione.h"
+#include "PaginaImpostazioni.h"
 #include "Processo.h"
 
 namespace leggibot::ui {
+
+class TabellaLeggi;
+class Icona;
 
 class FinestraPrincipale : public Fl_Double_Window {
 public:
@@ -29,6 +34,13 @@ public:
 
 private:
     enum class Ia { Spenta, InAvvio, Pronta, Errore };
+
+    void creaSchedaIa(int x, int y, int w);
+    Fl_Group* creaPaginaLeggi(int x, int y, int w, int h);
+    Fl_Group* creaPaginaRegistro(int x, int y, int w, int h);
+    void aggiornaColori();
+    void vaiA(int voce);
+    void avvisa(AB_Toast::Type tipo, const std::string& titolo, const std::string& testo);
 
     void ricarica();         // rilegge config.json
     void aggiornaElenco();   // rilegge il database
@@ -57,10 +69,15 @@ private:
     bool iaFermata_ = false, lavoroFermato_ = false;
     std::vector<std::string> inAttesaDellIa_;  // comando da eseguire quando l'IA è pronta
 
-    Fl_Box *spia_, *testoIa_, *situazione_;
-    Fl_Button *avviaIa_, *fermaIa_, *prova_, *invia_, *raccogli_, *verifica_, *ferma_, *impostazioni_, *apri_;
-    Fl_Hold_Browser* elenco_;
-    Fl_Text_Buffer testoDettaglio_, testoRegistro_;
+    AB_Nav_Bar* barra_;
+    int voceLeggi_ = 0, voceRegistro_ = 0, voceImpostazioni_ = 0;
+    PaginaImpostazioni* impostazioni_;
+
+    Icona* spia_;
+    Fl_Box *testoIa_, *situazione_, *attivita_;
+    Fl_Button *interruttoreIa_, *prova_, *invia_, *raccogli_, *verifica_, *ferma_, *apri_;
+    TabellaLeggi* elenco_;
+    Fl_Text_Buffer testoDettaglio_, stileDettaglio_, testoRegistro_;
     Fl_Text_Display *dettaglio_, *registro_;
 
     Processo server_, lavoro_;

@@ -1,20 +1,25 @@
 #include "FinestraPrincipale.h"
 
+#include <FL/AB_Table.H>
 #include <FL/Fl.H>
 #include <FL/Fl_Tile.H>
 #include <FL/filename.H>
 #include <FL/fl_ask.H>
+#include <FL/fl_draw.H>
 
+#include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <deque>
+#include <utility>
 
 #include "Archivio.h"
 #include "ClientHttp.h"
 #include "Date.h"
 #include "Errori.h"
-#include "FinestraImpostazioni.h"
 #include "Messaggi.h"
 #include "ServerLlama.h"
+#include "Tema.h"
 #include "Testo.h"
 
 namespace leggibot::ui {
@@ -58,114 +63,325 @@ void nelThreadGrafico(std::function<void()> f) {
     if (primo) Fl::awake(svuotaCoda, nullptr);
 }
 
+constexpr int M = 20, H = 34;  // margine e altezza dei pulsanti
+constexpr int LARGA_BARRA = 190;
+
+// Nelle etichette di FLTK la chiocciola introduce un simbolo: raddoppiata resta una chiocciola.
+std::string etichetta(std::string t) { return testo::sostituisci(std::move(t), "@", "@@"); }
+
+// Il selettore di emoji serve a Telegram: sullo schermo comparirebbe come un quadratino.
+std::string senzaSelettori(std::string t) { return testo::sostituisci(std::move(t), "\xEF\xB8\x8F", ""); }
+
+Fl_Box* titoloPagina(int x, int y, int w, const char* testo) {
+    auto* t = new Fl_Box(x, y, w, 36, testo);
+    t->labelsize(24);
+    t->labelfont(FL_BOLD);
+    t->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+    return t;
+}
+
+const char* statoPerEsteso(Stato s) {
+    switch (s) {
+        case Stato::Scaricato: return "Da riassumere";
+        case Stato::Riassunto: return "Da inviare";
+        case Stato::Inviato: return "Inviata";
+        default: return "Errore";
+    }
+}
+
+// Il testo visibile del messaggio e, carattere per carattere, il suo stile: B grassetto, A normale.
+std::pair<std::string, std::string> conStile(const std::string& html) {
+    std::string testo, stile;
+    char corrente = 'A';
+    for (std::size_t i = 0; i < html.size();) {
+        const std::string segno = corrente == 'A' ? "<b>" : "</b>";
+        const auto fine = std::min(html.find(segno, i), html.size());
+        const auto pezzo = messaggi::senzaTag(html.substr(i, fine - i));
+        testo += pezzo;
+        stile += std::string(pezzo.size(), corrente);
+        i = fine + segno.size();
+        corrente = corrente == 'A' ? 'B' : 'A';
+    }
+    return {testo, stile};
+}
+
+Fl_Text_Display::Style_Table_Entry STILI[] = {
+    {FL_FOREGROUND_COLOR, FL_HELVETICA, 14, 0, 0},
+    {FL_FOREGROUND_COLOR, FL_HELVETICA_BOLD, 14, 0, 0},
+};
+
 }  // namespace
 
+// Icona colorata: la forma cambia insieme al colore, così lo stato si capisce anche senza distinguere i colori.
+class Icona : public Fl_Widget {
+public:
+    Icona(int x, int y, int lato) : Fl_Widget(x, y, lato, lato) {}
+    void imposta(AB_Icon icona, Fl_Color colore) {
+        icona_ = icona;
+        color(colore);
+        redraw();
+    }
+
+private:
+    void draw() override {
+        fl_rectf(x(), y(), w(), h(), FL_BACKGROUND2_COLOR);
+        ab_draw_icon(icona_, x(), y(), w(), color(), FL_BACKGROUND2_COLOR);
+    }
+    AB_Icon icona_ = AB_ICON_POWER;
+};
+
+class TabellaLeggi : public AB_Table {
+public:
+    enum Colonna { Atto, Pubblicata, Condizione, Titolo };
+
+    TabellaLeggi(int x, int y, int w, int h) : AB_Table(x, y, w, h) {
+        add_column("Atto", 185);
+        add_column("Pubblicata", 95, DATE);
+        column_align(Pubblicata, FL_ALIGN_LEFT);
+        add_column("Stato", 110);
+        add_column("Titolo", 420);
+        filters_visible(0);
+        multi_select(0);
+        empty_text = "Nessuna legge raccolta finora";
+        count_text = "%d di %d";
+    }
+    void aggiungi(const leggibot::Atto& a, Stato s) {
+        const int r = add_row();
+        cell(r, Atto, messaggi::intestazioneAtto(a).c_str());
+        cell(r, Pubblicata, date::italiana(a.dataPubblicazione).c_str());
+        cell(r, Condizione, statoPerEsteso(s));
+        cell(r, Titolo, a.titolo.c_str());
+        stati_.push_back(s);
+    }
+    void svuota() {
+        clear_rows();
+        stati_.clear();
+    }
+
+private:
+    void draw_cell(int riga, int colonna, int x, int y, int w, int h, int scelta) override {
+        if (colonna == Condizione) {
+            const Stato s = stati_[static_cast<std::size_t>(riga)];
+            fl_color(s == Stato::Inviato ? tema::verde()
+                     : s == Stato::Errore ? tema::rosso()
+                     : s == Stato::Riassunto ? tema::accento()
+                                             : tema::attenuato());
+        }
+        AB_Table::draw_cell(riga, colonna, x, y, w, h, scelta);
+    }
+    std::vector<Stato> stati_;
+};
+
 FinestraPrincipale::FinestraPrincipale(std::filesystem::path cartella)
-    : Fl_Double_Window(1040, 720, "LeggiBot"), cartella_(std::move(cartella)), config_(cartella_ / "config.json") {
-    constexpr int M = 12, H = 34;
-    const int larga = w() - 2 * M;
+    : Fl_Double_Window(1120, 740, "LeggiBot"), cartella_(std::move(cartella)), config_(cartella_ / "config.json") {
+    AB_Toast::window(this);
 
-    // Fila dell'IA locale.
-    auto* filaIa = new Fl_Group(M, M, larga, H);
-    spia_ = new Fl_Box(FL_OVAL_BOX, M + 4, M + 9, 16, 16, nullptr);
-    testoIa_ = new Fl_Box(M + 28, M, larga - 28 - 370, H);
-    testoIa_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
-    avviaIa_ = new Fl_Button(w() - M - 360, M, 115, H, "Avvia IA");
-    avviaIa_->tooltip("Avvia llama-server con il modello scelto nelle Impostazioni");
-    fermaIa_ = new Fl_Button(w() - M - 240, M, 115, H, "Ferma IA");
-    impostazioni_ = new Fl_Button(w() - M - 120, M, 120, H, "Impostazioni");
-    filaIa->resizable(testoIa_);
-    filaIa->end();
+    barra_ = new AB_Nav_Bar(0, 0, LARGA_BARRA, h());
+    barra_->title("LeggiBot");
+    const int x = LARGA_BARRA, larga = w() - LARGA_BARRA;
+    auto* contenuto = new Fl_Group(x, 0, larga, h());
+    creaSchedaIa(x + M, 14, larga - 2 * M);
+    constexpr int Y = 90;
+    auto* pagine = new Fl_Group(x, Y, larga, h() - Y);
+    auto* leggi = creaPaginaLeggi(x, Y, larga, h() - Y);
+    auto* registro = creaPaginaRegistro(x, Y, larga, h() - Y);
+    impostazioni_ = new PaginaImpostazioni(x, Y, larga, h() - Y, config_, [this] {
+        ricarica();
+        avvisa(AB_Toast::SUCCESS, "Impostazioni salvate",
+               server_.attivo() ? "Per usare le nuove, ferma e riavvia l'IA." : "");
+    });
+    pagine->end();
+    contenuto->resizable(pagine);
+    contenuto->end();
 
-    // Fila dei comandi.
-    int y = 2 * M + H;
-    auto* filaComandi = new Fl_Group(M, y, larga, H);
-    prova_ = new Fl_Button(M, y, 190, H, "Prova senza inviare");
-    prova_->tooltip("Raccoglie e riassume le nuove leggi e mostra i messaggi nel registro");
-    invia_ = new Fl_Button(M + 198, y, 170, H, "Invia su Telegram");
-    invia_->tooltip("Raccoglie, riassume e pubblica sul canale");
-    raccogli_ = new Fl_Button(M + 376, y, 130, H, "Solo raccolta");
-    raccogli_->tooltip("Scarica le nuove leggi senza riassumerle");
-    verifica_ = new Fl_Button(M + 514, y, 180, H, "Verifica collegamenti");
-    verifica_->tooltip("Controlla Normattiva, IA e Telegram senza inviare nulla");
-    ferma_ = new Fl_Button(M + 702, y, 100, H, "Ferma");
-    ferma_->tooltip("Interrompe il lavoro in corso: riprenderà da dove è arrivato");
-    auto* vuoto = new Fl_Box(M + 810, y, larga - 810, H);
-    filaComandi->resizable(vuoto);
-    filaComandi->end();
+    voceLeggi_ = barra_->add("Leggi", AB_ICON_FILE, leggi);
+    voceRegistro_ = barra_->add("Registro", AB_ICON_TABLE, registro);
+    voceImpostazioni_ = barra_->add_footer("Impostazioni", AB_ICON_SETTINGS, impostazioni_);
+    barra_->content(contenuto);
+    barra_->callback(
+        [](Fl_Widget*, void* p) {
+            auto* f = static_cast<FinestraPrincipale*>(p);
+            f->vaiA(f->barra_->value());
+        },
+        this);
+    end();
+    resizable(contenuto);
+    size_range(1020, 640);
+    callback([](Fl_Widget* f, void*) { static_cast<FinestraPrincipale*>(f)->chiudi(); });
 
-    y += H + 8;
-    situazione_ = new Fl_Box(M, y, larga, 24);
-    situazione_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
-    y += 28;
+    aggiornaColori();
+    impostazioni_->carica();
+    ricarica();
+    if (!std::filesystem::exists(config_)) vaiA(voceImpostazioni_);
+    controllo_ = std::thread([this] { controllaIa(); });
+}
 
-    // Le tre aree si ridimensionano trascinando i bordi.
-    const int alta = h() - y - M, sopra = alta * 6 / 10, sinistra = 400;
-    auto* aree = new Fl_Tile(M, y, larga, alta);
-    elenco_ = new Fl_Hold_Browser(M, y, sinistra, sopra);
-    elenco_->textsize(14);
-    auto* destra = new Fl_Group(M + sinistra, y, larga - sinistra, sopra);
-    dettaglio_ = new Fl_Text_Display(M + sinistra, y, larga - sinistra, sopra - H - 6);
+void FinestraPrincipale::creaSchedaIa(int x, int y, int w) {
+    auto* g = new Fl_Group(x, y, w, 62);
+    g->box(AB_UP_BOX);
+    g->color(FL_BACKGROUND2_COLOR);
+    spia_ = new Icona(x + 16, y + 19, 24);
+    testoIa_ = new Fl_Box(x + 54, y + 6, w - 54 - 150, 50);
+    testoIa_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP | FL_ALIGN_CLIP);
+    interruttoreIa_ = new Fl_Button(x + w - 136, y + 14, 120, H);
+    interruttoreIa_->callback(
+        [](Fl_Widget*, void* p) {
+            auto* f = static_cast<FinestraPrincipale*>(p);
+            f->server_.attivo() ? f->fermaIa() : f->avviaIa();
+        },
+        this);
+    g->resizable(testoIa_);
+    g->end();
+}
+
+Fl_Group* FinestraPrincipale::creaPaginaLeggi(int x, int y, int w, int h) {
+    auto* pagina = new Fl_Group(x, y, w, h);
+    const int fondo = y + h, larga = w - 2 * M;
+    x += M;
+    titoloPagina(x, y, 110, "Leggi");
+    situazione_ = new Fl_Box(x + 110, y + 4, larga - 110, 30);
+    situazione_->align(FL_ALIGN_RIGHT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
+    y += 44;
+
+    auto* fila = new Fl_Group(x, y, larga, H);
+    int px = x;
+    const auto pulsante = [&](int l, const char* testo, const char* aiuto) {
+        auto* b = new Fl_Button(px, y, l, H, testo);
+        b->tooltip(aiuto);
+        px += l + 8;
+        return b;
+    };
+    invia_ = pulsante(160, "Invia su Telegram", "Raccoglie, riassume e pubblica sul canale");
+    invia_->color(FL_SELECTION_COLOR);
+    invia_->labelcolor(FL_WHITE);
+    prova_ = pulsante(170, "Prova senza inviare",
+                      "Raccoglie e riassume le nuove leggi e mostra i messaggi nel registro");
+    raccogli_ = pulsante(130, "Solo raccolta", "Scarica le nuove leggi senza riassumerle");
+    verifica_ = pulsante(170, "Verifica collegamenti", "Controlla Normattiva, IA e Telegram senza inviare nulla");
+    ferma_ = pulsante(90, "Ferma", "Interrompe il lavoro in corso: riprenderà da dove è arrivato");
+    fila->resizable(new Fl_Box(px, y, x + larga - px, H));
+    fila->end();
+    y += H + 12;
+
+    // Il bordo tra tabella e dettaglio si trascina.
+    const int alta = fondo - 40 - y, sinistra = larga * 54 / 100;
+    auto* aree = new Fl_Tile(x, y, larga, alta);
+    auto* aSinistra = new Fl_Group(x, y, sinistra, alta);
+    elenco_ = new TabellaLeggi(x, y, sinistra - 6, alta);
+    aSinistra->resizable(elenco_);
+    aSinistra->end();
+    auto* aDestra = new Fl_Group(x + sinistra, y, larga - sinistra, alta);
+    const int dx = x + sinistra + 6, dl = larga - sinistra - 6;
+    auto* scheda = new Fl_Group(dx, y, dl, alta);
+    scheda->box(AB_UP_BOX);
+    scheda->color(FL_BACKGROUND2_COLOR);
+    dettaglio_ = new Fl_Text_Display(dx + 10, y + 10, dl - 14, alta - H - 30);
+    dettaglio_->box(FL_FLAT_BOX);
     dettaglio_->buffer(testoDettaglio_);
+    dettaglio_->highlight_data(&stileDettaglio_, STILI, 2, 'A', nullptr, nullptr);
     dettaglio_->wrap_mode(Fl_Text_Display::WRAP_AT_BOUNDS, 0);
-    dettaglio_->textsize(15);
-    apri_ = new Fl_Button(M + sinistra + 4, y + sopra - H - 2, 230, H - 2, "Apri il testo ufficiale");
-    auto* vuoto2 = new Fl_Box(M + sinistra + 240, y + sopra - H - 2, larga - sinistra - 240, H - 2);
-    destra->resizable(dettaglio_);
-    destra->end();
-    (void)vuoto2;
-    registro_ = new Fl_Text_Display(M, y + sopra, larga, alta - sopra);
+    auto* sotto = new Fl_Group(dx + 14, y + alta - H - 12, dl - 28, H);
+    apri_ = new Fl_Button(dx + 14, sotto->y(), 190, H, "Apri il testo ufficiale");
+    sotto->resizable(new Fl_Box(dx + 210, sotto->y(), dl - 224, H));
+    sotto->end();
+    scheda->resizable(dettaglio_);
+    scheda->end();
+    aDestra->resizable(scheda);
+    aDestra->end();
+    // Con uno sfondo proprio lo spazio tra le due parti si ridisegna mentre si trascina.
+    aSinistra->box(FL_FLAT_BOX);
+    aDestra->box(FL_FLAT_BOX);
+    // Il bordo si muove solo dentro questo riquadro invisibile: nessuna delle due parti può sparire.
+    auto* limiti = new Fl_Box(x + 300, y, larga - 560, alta);
+    aree->end();
+    aree->resizable(limiti);
+
+    attivita_ = new Fl_Box(x, fondo - 34, larga, 26);
+    attivita_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
+    pagina->resizable(aree);
+    pagina->end();
+
+    const auto collega = [this](Fl_Button* b, Fl_Callback* f) { b->callback(f, this); };
+    collega(prova_, [](Fl_Widget*, void* f) { static_cast<FinestraPrincipale*>(f)->chiedi({"--prova"}, true); });
+    collega(invia_, [](Fl_Widget*, void* f) { static_cast<FinestraPrincipale*>(f)->invia(); });
+    collega(raccogli_,
+            [](Fl_Widget*, void* f) { static_cast<FinestraPrincipale*>(f)->chiedi({"--solo-raccolta"}, false); });
+    collega(verifica_, [](Fl_Widget*, void* f) { static_cast<FinestraPrincipale*>(f)->chiedi({"--verifica"}, false); });
+    collega(ferma_, [](Fl_Widget*, void* p) {
+        auto* f = static_cast<FinestraPrincipale*>(p);
+        if (!f->inAttesaDellIa_.empty()) {
+            f->inAttesaDellIa_.clear();
+            f->scrivi("Comando annullato.");
+            f->aggiornaComandi();
+            return;
+        }
+        f->lavoroFermato_ = true;
+        f->lavoro_.ferma();
+    });
+    collega(apri_, [](Fl_Widget*, void* p) {
+        const auto& link = static_cast<FinestraPrincipale*>(p)->linkAttuale_;
+        // Il link viene dal database: si aprono solo pagine web.
+        if (link.rfind("https://", 0) == 0) fl_open_uri(link.c_str());
+    });
+    elenco_->callback([](Fl_Widget*, void* f) { static_cast<FinestraPrincipale*>(f)->mostraAtto(); }, this);
+    return pagina;
+}
+
+Fl_Group* FinestraPrincipale::creaPaginaRegistro(int x, int y, int w, int h) {
+    auto* pagina = new Fl_Group(x, y, w, h);
+    auto* testata = new Fl_Group(x + M, y, w - 2 * M, 36);
+    auto* titolo = titoloPagina(x + M, y, w - 2 * M - 130, "Registro");
+    auto* copia = new Fl_Button(x + w - M - 120, y + 1, 120, H, "Copia tutto");
+    testata->resizable(titolo);
+    testata->end();
+    auto* scheda = new Fl_Group(x + M, y + 48, w - 2 * M, h - 48 - M);
+    scheda->box(AB_UP_BOX);
+    scheda->color(FL_BACKGROUND2_COLOR);
+    registro_ = new Fl_Text_Display(scheda->x() + 8, scheda->y() + 8, scheda->w() - 12, scheda->h() - 16);
+    registro_->box(FL_FLAT_BOX);
     registro_->buffer(testoRegistro_);
     registro_->textfont(FL_COURIER);
     registro_->textsize(13);
     registro_->wrap_mode(Fl_Text_Display::WRAP_AT_BOUNDS, 0);
-    aree->end();
-    end();
-    resizable(aree);
-    size_range(860, 520);
-
-    avviaIa_->callback([](Fl_Widget*, void* f) { static_cast<FinestraPrincipale*>(f)->avviaIa(); }, this);
-    fermaIa_->callback([](Fl_Widget*, void* f) { static_cast<FinestraPrincipale*>(f)->fermaIa(); }, this);
-    impostazioni_->callback(
+    scheda->resizable(registro_);
+    scheda->end();
+    pagina->resizable(scheda);
+    pagina->end();
+    copia->callback(
         [](Fl_Widget*, void* p) {
             auto* f = static_cast<FinestraPrincipale*>(p);
-            if (!modificaImpostazioni(f->config_)) return;
-            f->ricarica();
-            f->scrivi("Impostazioni salvate." +
-                      std::string(f->server_.attivo() ? " Per usare le nuove, ferma e riavvia l'IA." : ""));
+            char* t = f->testoRegistro_.text();
+            Fl::copy(t, f->testoRegistro_.length(), 1);
+            std::free(t);
+            f->avvisa(AB_Toast::INFO, "Registro copiato", "");
         },
         this);
-    prova_->callback([](Fl_Widget*, void* f) { static_cast<FinestraPrincipale*>(f)->chiedi({"--prova"}, true); }, this);
-    invia_->callback([](Fl_Widget*, void* f) { static_cast<FinestraPrincipale*>(f)->invia(); }, this);
-    raccogli_->callback(
-        [](Fl_Widget*, void* f) { static_cast<FinestraPrincipale*>(f)->chiedi({"--solo-raccolta"}, false); }, this);
-    verifica_->callback([](Fl_Widget*, void* f) { static_cast<FinestraPrincipale*>(f)->chiedi({"--verifica"}, false); },
-                        this);
-    ferma_->callback(
+    return pagina;
+}
+
+void FinestraPrincipale::aggiornaColori() {
+    situazione_->labelcolor(tema::attenuato());
+    attivita_->labelcolor(tema::attenuato());
+    impostazioni_->aggiornaColori();
+}
+
+void FinestraPrincipale::vaiA(int voce) {
+    barra_->value(voce);
+    // Le modifiche non ancora salvate restano dove sono.
+    if (voce == voceImpostazioni_ && !impostazioni_->modificata()) impostazioni_->carica();
+}
+
+// Avviso che scompare da solo; se qualcosa non va porta al registro.
+void FinestraPrincipale::avvisa(AB_Toast::Type tipo, const std::string& titolo, const std::string& testo) {
+    const bool problema = tipo == AB_Toast::FAILURE || tipo == AB_Toast::WARNING;
+    AB_Toast::notify(
+        tipo, titolo.c_str(), testo.empty() ? nullptr : testo.c_str(), problema ? 12 : 5,
+        problema && barra_->value() != voceRegistro_ ? "Apri il registro" : nullptr,
         [](Fl_Widget*, void* p) {
             auto* f = static_cast<FinestraPrincipale*>(p);
-            if (!f->inAttesaDellIa_.empty()) {
-                f->inAttesaDellIa_.clear();
-                f->scrivi("Comando annullato.");
-                f->aggiornaComandi();
-                return;
-            }
-            f->lavoroFermato_ = true;
-            f->lavoro_.ferma();
+            f->vaiA(f->voceRegistro_);
         },
         this);
-    elenco_->callback([](Fl_Widget*, void* f) { static_cast<FinestraPrincipale*>(f)->mostraAtto(); }, this);
-    apri_->callback(
-        [](Fl_Widget*, void* p) {
-            const auto& link = static_cast<FinestraPrincipale*>(p)->linkAttuale_;
-            // Il link viene dal database: si aprono solo pagine web.
-            if (link.rfind("https://", 0) == 0) fl_open_uri(link.c_str());
-        },
-        this);
-    callback([](Fl_Widget* f, void*) { static_cast<FinestraPrincipale*>(f)->chiudi(); });
-
-    ricarica();
-    controllo_ = std::thread([this] { controllaIa(); });
 }
 
 FinestraPrincipale::~FinestraPrincipale() {
@@ -182,6 +398,9 @@ FinestraPrincipale::~FinestraPrincipale() {
         std::lock_guard l(bloccoCoda);
         coda.clear();
     }
+    AB_Toast::close_all();
+    AB_Toast::window(nullptr);
+    dettaglio_->highlight_data(nullptr, nullptr, 0, 'A', nullptr, nullptr);
     dettaglio_->buffer(nullptr);
     registro_->buffer(nullptr);
 }
@@ -190,7 +409,7 @@ void FinestraPrincipale::ricarica() {
     conf_.reset();
     try {
         if (std::filesystem::exists(config_)) conf_ = leggiConfigurazione(config_);
-        else scrivi("Benvenuto. Apri Impostazioni e indica canale, llama-server e modello.");
+        else scrivi("Benvenuto. Indica nelle Impostazioni canale, llama-server e modello.");
     } catch (const std::exception& e) {
         scrivi(e.what());
     }
@@ -205,11 +424,12 @@ void FinestraPrincipale::ricarica() {
 
 void FinestraPrincipale::aggiornaElenco() {
     const int riga = elenco_->value();
-    const std::string scelto = riga > 0 ? codici_[static_cast<std::size_t>(riga - 1)] : "";
-    elenco_->clear();
+    const std::string scelto = riga >= 0 ? codici_[static_cast<std::size_t>(riga)] : "";
+    elenco_->svuota();
     codici_.clear();
+    situazione_->copy_label("");
+    barra_->badge(voceLeggi_, nullptr);
     if (!conf_ || !std::filesystem::exists(conf_->database)) {
-        situazione_->copy_label("Nessuna legge raccolta finora");
         mostraAtto();
         return;
     }
@@ -217,21 +437,21 @@ void FinestraPrincipale::aggiornaElenco() {
         const Archivio db(conf_->database);
         const auto n = db.conteggi();
         const auto u = db.ultimaDataCompletata();
-        situazione_->copy_label(("Da riassumere: " + std::to_string(n.scaricati) + "     Da inviare: " +
-                                 std::to_string(n.riassunti) + "     Inviate: " + std::to_string(n.inviati) +
-                                 "     In errore: " + std::to_string(n.errori) + "     Completato fino al: " +
-                                 (u ? date::italiana(date::iso(*u)) : "nessuna data"))
-                                    .c_str());
+        std::string t = std::to_string(n.scaricati) + " da riassumere  ·  " + std::to_string(n.riassunti) +
+                        " da inviare  ·  " + std::to_string(n.inviati) + " inviate";
+        if (n.errori > 0) t += "  ·  " + std::to_string(n.errori) + " in errore";
+        if (u) t += "  ·  completato fino al " + date::italiana(date::iso(*u));
+        situazione_->copy_label(t.c_str());
+        // Quante aspettano ancora di uscire sul canale.
+        const auto sospese = n.scaricati + n.riassunti + n.errori;
+        if (sospese > 0) barra_->badge(voceLeggi_, std::to_string(sospese).c_str());
         codici_ = db.elenco(MASSIMO_ATTI);
+        int daScegliere = codici_.empty() ? -1 : 0;
         for (std::size_t i = 0; i < codici_.size(); ++i) {
-            const auto a = db.leggi(codici_[i]);
-            const auto s = db.stato(codici_[i]).stato;
-            // "@." evita che un titolo con @ venga letto come formattazione.
-            const std::string colore = s == Stato::Inviato ? "@C60" : s == Stato::Errore ? "@C1" : "";
-            elenco_->add((colore + "@." + messaggi::intestazioneAtto(*a) + "  [" + nomeStato(s) + "]").c_str());
-            if (codici_[i] == scelto) elenco_->value(static_cast<int>(i) + 1);
+            elenco_->aggiungi(*db.leggi(codici_[i]), db.stato(codici_[i]).stato);
+            if (codici_[i] == scelto) daScegliere = static_cast<int>(i);
         }
-        if (elenco_->value() == 0 && !codici_.empty()) elenco_->value(1);
+        elenco_->value(daScegliere);
     } catch (const std::exception& e) {
         scrivi(e.what());
     }
@@ -240,28 +460,32 @@ void FinestraPrincipale::aggiornaElenco() {
 
 void FinestraPrincipale::mostraAtto() {
     linkAttuale_.clear();
-    std::string t;
+    std::string html;
     const int riga = elenco_->value();
-    if (conf_ && riga > 0 && static_cast<std::size_t>(riga) <= codici_.size()) {
+    if (conf_ && riga >= 0 && static_cast<std::size_t>(riga) < codici_.size()) {
+        using testo::escapeHtml;
         try {
             const Archivio db(conf_->database);
-            const auto& codice = codici_[static_cast<std::size_t>(riga - 1)];
+            const auto& codice = codici_[static_cast<std::size_t>(riga)];
             const auto a = db.leggi(codice);
             const auto stato = db.stato(codice);
             if (const auto s = db.leggiSintesi(codice)) {
-                t = messaggi::senzaTag(messaggi::singolo(*a, *s));
+                html = messaggi::singolo(*a, *s);
             } else {
-                t = messaggi::intestazioneAtto(*a) + "\n" + a->titolo + "\n\nPubblicata il " +
-                    date::italiana(a->dataPubblicazione) + "\nIn vigore dal: " +
-                    (a->dataVigore ? date::italiana(*a->dataVigore) : "non indicato") + "\n\nNon ancora riassunta.";
+                html = "<b>" + escapeHtml(messaggi::intestazioneAtto(*a)) + "</b>\n" + escapeHtml(a->titolo) +
+                       "\n\n<b>Pubblicata il:</b> " + date::italiana(a->dataPubblicazione) +
+                       "\n<b>In vigore dal:</b> " + (a->dataVigore ? date::italiana(*a->dataVigore) : "non indicato") +
+                       "\n\nNon ancora riassunta.";
             }
-            if (!stato.ultimoErrore.empty()) t += "\n\nUltimo errore: " + stato.ultimoErrore;
+            if (!stato.ultimoErrore.empty()) html += "\n\n<b>Ultimo errore:</b> " + escapeHtml(stato.ultimoErrore);
             linkAttuale_ = a->linkUfficiale;
         } catch (const std::exception& e) {
-            t = e.what();
+            html = escapeHtml(e.what());
         }
     }
-    testoDettaglio_.text(t.c_str());
+    const auto [visibile, stile] = conStile(senzaSelettori(html));
+    stileDettaglio_.text(stile.c_str());
+    testoDettaglio_.text(visibile.c_str());
     dettaglio_->scroll(0, 0);
     linkAttuale_.empty() ? apri_->deactivate() : apri_->activate();
 }
@@ -270,35 +494,41 @@ void FinestraPrincipale::aggiornaComandi() {
     const bool occupato = lavoro_.attivo() || !inAttesaDellIa_.empty();
     for (auto* b : {prova_, invia_, raccogli_, verifica_}) conf_ && !occupato ? b->activate() : b->deactivate();
     occupato ? ferma_->activate() : ferma_->deactivate();
-    occupato ? impostazioni_->deactivate() : impostazioni_->activate();
-    server_.attivo() ? fermaIa_->activate() : fermaIa_->deactivate();
-    conf_ && !server_.attivo() && ia_ != Ia::Pronta ? avviaIa_->activate() : avviaIa_->deactivate();
+    interruttoreIa_->label(server_.attivo() ? "Ferma IA" : "Avvia IA");
+    interruttoreIa_->tooltip(server_.attivo() ? "Spegne llama-server"
+                                              : "Avvia llama-server con il modello scelto nelle Impostazioni");
+    // Se risponde già un llama-server avviato altrove non c'è nulla da accendere.
+    server_.attivo() || (conf_ && ia_ != Ia::Pronta) ? interruttoreIa_->activate() : interruttoreIa_->deactivate();
+    if (!inAttesaDellIa_.empty()) attivita_->copy_label("Aspetto che l'IA sia pronta, poi comincio.");
+    else if (!lavoro_.attivo()) attivita_->copy_label("");
 
     std::string t;
-    Fl_Color colore = FL_GRAY;
     switch (ia_) {
-        case Ia::Spenta: t = "IA locale spenta"; break;
+        case Ia::Spenta:
+            t = "IA locale spenta";
+            spia_->imposta(AB_ICON_POWER, tema::attenuato());
+            break;
         case Ia::InAvvio:
-            t = "IA locale in avvio: carica il modello, può servire qualche minuto";
-            colore = fl_rgb_color(240, 170, 0);
+            t = "IA locale in avvio\nCarica il modello, può servire qualche minuto";
+            spia_->imposta(AB_ICON_DOWNLOAD, tema::ambra());
             break;
         case Ia::Pronta:
-            t = server_.attivo() ? "IA locale pronta" : "IA locale pronta (avviata fuori da questa finestra)";
-            colore = fl_rgb_color(20, 160, 70);
+            t = server_.attivo() ? "IA locale pronta" : "IA locale pronta\nAvviata fuori da questa finestra";
+            spia_->imposta(AB_ICON_CHECK, tema::verde());
             break;
         case Ia::Errore:
-            t = "IA locale non avviata: " + motivoIa_;
-            colore = fl_rgb_color(210, 40, 40);
+            t = "IA locale non avviata\n" + motivoIa_;
+            spia_->imposta(AB_ICON_ERROR, tema::rosso());
             break;
     }
+    t = etichetta(t);
     testoIa_->copy_label(t.c_str());
     testoIa_->copy_tooltip(t.c_str());
-    spia_->color(colore);
     redraw();
 }
 
 void FinestraPrincipale::scrivi(const std::string& riga) {
-    testoRegistro_.append((riga + "\n").c_str());
+    testoRegistro_.append((senzaSelettori(riga) + "\n").c_str());
     if (testoRegistro_.length() > MASSIMO_REGISTRO)
         testoRegistro_.remove(0, testoRegistro_.line_end(testoRegistro_.length() - MASSIMO_REGISTRO * 3 / 4) + 1);
     registro_->insert_position(testoRegistro_.length());
@@ -329,6 +559,7 @@ void FinestraPrincipale::avviaIa() {
         ia_ = Ia::Errore;
         motivoIa_ = e.what();
         scrivi(e.what());
+        avvisa(AB_Toast::FAILURE, "IA locale non avviata", motivoIa_);
         inAttesaDellIa_.clear();
     }
     aggiornaComandi();
@@ -353,6 +584,7 @@ void FinestraPrincipale::iaTerminata(int codice) {
         if (motivoIa_.empty())
             motivoIa_ = "llama-server si è chiuso (codice " + std::to_string(codice) + "), vedi il registro";
         scrivi("IA locale non attiva: " + motivoIa_);
+        avvisa(AB_Toast::FAILURE, "IA locale non attiva", motivoIa_);
         if (!inAttesaDellIa_.empty()) scrivi("Comando annullato: serviva l'IA.");
     }
     inAttesaDellIa_.clear();
@@ -383,6 +615,12 @@ void FinestraPrincipale::controllaIa() {
 }
 
 void FinestraPrincipale::statoIa(int http) {
+    // Se nel frattempo Windows è passato al tema chiaro o scuro, la finestra lo segue.
+    if (tema::aggiorna()) {
+        aggiornaColori();
+        aggiornaComandi();
+        tema::barraDelTitolo(*this);
+    }
     const auto prima = ia_;
     if (http == 200) {
         ia_ = Ia::Pronta;
@@ -419,13 +657,25 @@ void FinestraPrincipale::esegui(const std::vector<std::string>& opzioni) {
     try {
         lavoro_.avvia(
             cartella_ / PROGRAMMA, argomenti,
-            [this](const std::string& r) { nelThreadGrafico([this, r] { scrivi(r); }); },
+            [this](const std::string& r) {
+                nelThreadGrafico([this, r] {
+                    scrivi(r);
+                    if (!r.empty()) attivita_->copy_label(etichetta(r).c_str());
+                });
+            },
             [this](int codice) {
                 nelThreadGrafico([this, codice] {
-                    scrivi(lavoroFermato_  ? "Interrotto: al prossimo avvio riprende da qui."
-                           : codice == 0 ? "Finito."
-                           : codice == 2 ? "Fermato: c'è qualcosa da correggere, vedi sopra."
-                                         : "Finito con qualche problema, vedi sopra.");
+                    const std::string esito =
+                        lavoroFermato_ ? "Interrotto: al prossimo avvio riprende da qui."
+                        : codice == 0  ? "Finito."
+                        : codice == 2  ? "Fermato: c'è qualcosa da correggere, vedi il registro."
+                                       : "Finito con qualche problema, vedi il registro.";
+                    scrivi(esito);
+                    avvisa(lavoroFermato_ ? AB_Toast::INFO
+                           : codice == 0  ? AB_Toast::SUCCESS
+                           : codice == 2  ? AB_Toast::FAILURE
+                                          : AB_Toast::WARNING,
+                           "LeggiBot", esito);
                     scrivi("");
                     aggiornaElenco();
                     aggiornaComandi();
@@ -439,8 +689,11 @@ void FinestraPrincipale::esegui(const std::vector<std::string>& opzioni) {
 
 void FinestraPrincipale::invia() {
     if (!conf_) return;
-    if (conf_->canale.empty() || conf_->canale == "@il_mio_canale")
-        return fl_alert("Scrivi prima il tuo canale Telegram nelle Impostazioni.");
+    if (conf_->canale.empty() || conf_->canale == "@il_mio_canale") {
+        vaiA(voceImpostazioni_);
+        AB_Toast::notify(AB_Toast::WARNING, "Manca il canale", "Scrivi prima il tuo canale Telegram e salva.", 8);
+        return;
+    }
     if (leggiToken().empty())
         return fl_alert("Manca la variabile d'ambiente LEGGIBOT_TOKEN con il token del bot.\n"
                         "Dopo averla creata chiudi e riapri questa finestra.");

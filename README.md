@@ -49,10 +49,14 @@ Il primo comando controlla Normattiva, llama-server e Telegram. Il secondo fa tu
 
 `LeggiBotUI.exe` fa le stesse cose da una finestra. Va tenuto nella stessa cartella di `LeggiBot.exe`, con cui condivide `config.json` e database.
 
+Ha l'aspetto di Windows 11 e segue il tema chiaro o scuro scelto in Windows. A sinistra ci sono tre pagine: **Leggi** (elenco, riassunto e comandi), **Registro** e **Impostazioni**. Gli avvisi compaiono in basso a destra.
+
 - **Impostazioni:** canale, `llama-server.exe`, modello, contesto e attesa. Il token resta nella variabile d'ambiente.
 - **Avvia IA / Ferma IA:** accende e spegne `llama-server`. Se non parte, il motivo compare in alto e nel registro. Chiudendo la finestra si spegne anche l'IA avviata da lì.
 - **Prova senza inviare** e **Invia su Telegram:** se l'IA è spenta la accendono e cominciano quando è pronta. L'invio chiede sempre conferma.
 - **Ferma:** interrompe il lavoro, che poi riprende da dove è arrivato.
+
+Per compilarla serve la FLTK modificata con gli oggetti `AB_` (`AB_Nav_Bar`, `AB_Table`, `AB_Toast`). Con la FLTK standard, o senza, si compila solo il programma a riga di comando.
 
 L'attività pianificata continua a usare `LeggiBot.exe` e non accende l'IA: per i riassunti automatici `llama-server` deve essere già attivo.
 
