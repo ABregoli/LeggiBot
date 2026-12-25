@@ -66,7 +66,7 @@ PaginaImpostazioni::PaginaImpostazioni(int x, int y, int w, int h, std::filesyst
     s->resizable(token_);
     s->end();
 
-    sezione(y, "IA locale");
+    sezione(y, "Intelligenza artificiale");
     s = scheda(y, "Dove gira l'IA", "Su questo PC oppure su un altro computer in rete");
     motore_ = new Fl_Choice(s->x() + s->w() - DESTRA, s->y() + 10, 240, 32);
     motore_->add("Su questo PC");
