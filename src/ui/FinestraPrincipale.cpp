@@ -19,6 +19,7 @@
 #include "Errori.h"
 #include "Messaggi.h"
 #include "ServerLlama.h"
+#include "Sintetizzatore.h"
 #include "Tema.h"
 #include "Testo.h"
 #include "Token.h"
@@ -494,6 +495,7 @@ void FinestraPrincipale::ricarica() {
     {
         std::lock_guard l(blocco_);
         urlIa_ = conf_ ? conf_->urlIa() : "";
+        iaCluster_ = usaCluster();
     }
     // Cambiato motore o indirizzo: quello che si sapeva riguarda l'altra IA.
     if (conf_ && conf_->nomeIa() + conf_->urlIa() != primaIa) {
@@ -508,7 +510,7 @@ void FinestraPrincipale::ricarica() {
 
 void FinestraPrincipale::mostraAvanzamento(const std::optional<Avanzamento>& a) {
     const auto ora = std::chrono::steady_clock::now();
-    if (a && (!avanzamento_ || avanzamento_->indice != a->indice)) inizioAtto_ = ora;
+    if (a && (!avanzamento_ || avanzamento_->atto != a->atto)) inizioAtto_ = ora;
     ultimoAvanzamento_ = ora;
     avanzamento_ = a;
     const bool visibile = schedaAvanzamento_->visible();
@@ -543,24 +545,43 @@ void FinestraPrincipale::scriviAvanzamento() {
     metti(avanzaTitolo_, a.atto);
     metti(avanzaConto_, a.totale > 0 ? "legge " + std::to_string(a.indice) + " di " + std::to_string(a.totale) : "");
     barraAvanzamento_->percento(a.percento);
-    metti(avanzaPercento_, std::to_string(a.percento) + "%");
+    using Fase = Avanzamento::Fase;
+    const auto silenzio = duration_cast<seconds>(ora - ultimoAvanzamento_).count();
+    // Non tutti i server dicono quanto hanno letto: meglio un trattino che uno 0% fermo.
+    const bool senzaLettura = a.daLeggere == 0 && a.fase != Fase::Finito;
+    metti(avanzaPercento_, senzaLettura && a.percento == 0 ? "–" : std::to_string(a.percento) + "%");
+    const std::string trascorso = "da " + durata(duration_cast<seconds>(ora - inizioAtto_).count());
+    if (a.fase == Fase::Raccolta || a.fase == Fase::Collegamento) {
+        metti(avanzaConto_, "");
+        metti(avanzaFase_, a.fase == Fase::Raccolta ? "Chiedo a Normattiva gli atti pubblicati, può servire qualche minuto"
+                                                    : "Controllo che il modello sia pronto");
+        metti(avanzaTempo_, trascorso);
+        return;
+    }
 
     std::string t = a.parte > 0 ? "Parte " + std::to_string(a.parte) + " di " + std::to_string(a.parti)
                                 : "Sintesi finale";
     switch (a.fase) {
-        case Avanzamento::Fase::Attesa: t += "  ·  prepara il testo"; break;
+        case Fase::Attesa:
+            t += silenzio < 5 ? "  ·  prepara il testo" : "  ·  lettura in corso, percentuale non disponibile";
+            break;
         case Avanzamento::Fase::Lettura:
-            t += "  ·  lettura: " + conPunti(a.letti) + " di " + conPunti(a.daLeggere) + " token";
+            // Il server avvisa a gruppi di token: il primo gruppo può richiedere minuti.
+            t += a.letti == 0 && silenzio >= 5
+                     ? "  ·  lettura in corso di " + conPunti(a.daLeggere) + " token"
+                     : "  ·  lettura: " + conPunti(a.letti) + " di " + conPunti(a.daLeggere) + " token";
             break;
         case Avanzamento::Fase::Scrittura: t += "  ·  scrittura: " + conPunti(a.scritti) + " token"; break;
         case Avanzamento::Fase::Finito: t = "Riassunto finito"; break;
+        case Fase::Raccolta:
+        case Fase::Collegamento: break;  // già trattate sopra
     }
     if (a.velocita > 0 && a.fase != Avanzamento::Fase::Finito) t += "  ·  " + conVirgola(a.velocita) + " token/s";
     metti(avanzaFase_, t);
 
-    t = "da " + durata(duration_cast<seconds>(ora - inizioAtto_).count());
+    t = trascorso;
     if (a.restano >= 0 && a.fase != Avanzamento::Fase::Finito) {
-        const auto r = a.restano - duration_cast<seconds>(ora - ultimoAvanzamento_).count();
+        const auto r = a.restano - silenzio;
         t += "  ·  resta " + durataStimata(std::max<long long>(r, 0));
     }
     metti(avanzaTempo_, t);
@@ -653,7 +674,8 @@ void FinestraPrincipale::aggiornaComandi() {
         const bool pronta = ia_ == Ia::Pronta && !portaContesa();
         t = portaContesa()         ? "clusterAI non raggiungibile\nL'IA di LeggiBot occupa la stessa porta: premi Ferma IA"
             : pronta               ? "clusterAI pronto\n" + conf_->urlCluster
-            : ia_ == Ia::InAvvio   ? "clusterAI in avvio\nCarica il modello, può servire qualche minuto"
+            : ia_ == Ia::InAvvio   ? "clusterAI in avvio\n" + caricamento()
+            : ia_ == Ia::Errore    ? "clusterAI non utilizzabile\n" + motivoIa_
                                    : "clusterAI non risponde\nAvvia il server dal suo gestore: " + conf_->urlCluster;
         spia_->imposta(pronta ? AB_ICON_CHECK : AB_ICON_WARNING, pronta ? tema::verde() : tema::ambra());
     } else switch (ia_) {
@@ -664,7 +686,7 @@ void FinestraPrincipale::aggiornaComandi() {
                            iaDaConfigurare() ? tema::ambra() : tema::attenuato());
             break;
         case Ia::InAvvio:
-            t = "IA locale in avvio\nCarica il modello, può servire qualche minuto";
+            t = "IA locale in avvio\n" + caricamento();
             spia_->imposta(AB_ICON_DOWNLOAD, tema::ambra());
             break;
         case Ia::Pronta:
@@ -688,6 +710,13 @@ void FinestraPrincipale::scrivi(const std::string& riga) {
         testoRegistro_.remove(0, testoRegistro_.line_end(testoRegistro_.length() - MASSIMO_REGISTRO * 3 / 4) + 1);
     registro_->insert_position(testoRegistro_.length());
     registro_->show_insert_position();
+}
+
+// llama-server non comunica una percentuale mentre carica il modello: si mostra almeno il tempo.
+std::string FinestraPrincipale::caricamento() const {
+    using namespace std::chrono;
+    return "Carica il modello da " + durata(duration_cast<seconds>(steady_clock::now() - inizioAvvio_).count()) +
+           ", può servire qualche minuto";
 }
 
 bool FinestraPrincipale::usaCluster() const { return conf_ && conf_->usaCluster; }
@@ -730,6 +759,7 @@ void FinestraPrincipale::avviaIa() {
             },
             [this](int codice) { nelThreadGrafico([this, codice] { iaTerminata(codice); }); });
         ia_ = Ia::InAvvio;
+        inizioAvvio_ = std::chrono::steady_clock::now();
     } catch (const std::exception& e) {
         ia_ = Ia::Errore;
         motivoIa_ = e.what();
@@ -768,9 +798,11 @@ void FinestraPrincipale::iaTerminata(int codice) {
 
 void FinestraPrincipale::controllaIa() {
     ClientHttpPoco http;
+    std::string chiaveAccettata;  // indirizzo di clusterAI su cui la chiave va già bene
     std::unique_lock l(blocco_);
     while (!fine_) {
         const std::string url = urlIa_;
+        const bool cluster = iaCluster_;
         l.unlock();
         int stato = 0;
         if (!url.empty()) {
@@ -779,6 +811,16 @@ void FinestraPrincipale::controllaIa() {
                 r.url = url + "/health";
                 r.attesa = std::chrono::seconds(2);
                 stato = http.esegui(r).stato;
+                // /health risponde anche senza chiave: da solo farebbe sembrare pronto un server che poi rifiuta.
+                if (stato != 200 || !cluster) {
+                    chiaveAccettata.clear();
+                } else if (chiaveAccettata != url) {
+                    r.url = url + "/v1/models";
+                    r.chiave = leggiChiaveIa();
+                    const int esito = http.esegui(r).stato;
+                    if (esito == 401 || esito == 403) stato = 401;
+                    else if (esito == 200) chiaveAccettata = url;
+                }
             } catch (const std::exception&) {
                 // Non risponde: spento o ancora in avvio.
             }
@@ -801,12 +843,22 @@ void FinestraPrincipale::statoIa(int http) {
         ia_ = Ia::Pronta;
     } else if (http == 503) {
         ia_ = Ia::InAvvio;  // llama-server risponde 503 mentre carica il modello
+    } else if (http == 401) {
+        ia_ = Ia::Errore;
+        motivoIa_ = chiaveRifiutata(leggiChiaveIa());
     } else if (ia_ == Ia::Pronta && (server_.attivo() || usaCluster()) && lavoro_.attivo()) {
         // Sotto carico può non rispondere in tempo: finché il programma è vivo resta pronta.
-    } else if (ia_ != Ia::Errore) {
+    } else if (ia_ != Ia::Errore || usaCluster()) {
         ia_ = server_.attivo() && !usaCluster() ? Ia::InAvvio : Ia::Spenta;
     }
-    if (ia_ != prima) aggiornaComandi();
+    if (ia_ == Ia::InAvvio && prima != Ia::InAvvio) inizioAvvio_ = std::chrono::steady_clock::now();
+    if (ia_ != prima || ia_ == Ia::InAvvio) aggiornaComandi();
+    if (usaCluster() && !inAttesaDellIa_.empty() && (ia_ == Ia::Errore || ia_ == Ia::Spenta)) {
+        // clusterAI non si può accendere da qui: inutile restare in attesa.
+        inAttesaDellIa_.clear();
+        avvisa(AB_Toast::WARNING, "Comando annullato", ia_ == Ia::Errore ? motivoIa_ : "clusterAI ha smesso di rispondere.");
+        aggiornaComandi();
+    }
     if (ia_ == Ia::Pronta && !inAttesaDellIa_.empty()) {
         const auto opzioni = std::move(inAttesaDellIa_);
         inAttesaDellIa_.clear();
@@ -817,9 +869,11 @@ void FinestraPrincipale::statoIa(int http) {
 void FinestraPrincipale::chiedi(const std::vector<std::string>& opzioni, bool serveIa) {
     if (!conf_ || lavoro_.attivo()) return;
     if (serveIa && usaCluster() && (portaContesa() || ia_ == Ia::Spenta || ia_ == Ia::Errore)) {
-        AB_Toast::notify(AB_Toast::WARNING, "clusterAI non raggiungibile",
-                         portaContesa() ? "L'IA di LeggiBot occupa la stessa porta: premi Ferma IA, poi avvia clusterAI."
-                                        : "Avvia il server dal gestore di clusterAI, poi riprova.", 12);
+        const std::string motivo =
+            portaContesa()       ? "L'IA di LeggiBot occupa la stessa porta: premi Ferma IA, poi avvia clusterAI."
+            : ia_ == Ia::Errore  ? motivoIa_
+                                 : "Avvia il server dal gestore di clusterAI, poi riprova.";
+        AB_Toast::notify(AB_Toast::WARNING, "clusterAI non utilizzabile", motivo.c_str(), 12);
         return;
     }
     if (!serveIa || ia_ == Ia::Pronta) return esegui(opzioni);

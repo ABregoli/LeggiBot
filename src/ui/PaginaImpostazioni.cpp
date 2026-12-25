@@ -85,7 +85,7 @@ PaginaImpostazioni::PaginaImpostazioni(int x, int y, int w, int h, std::filesyst
     schedeLocali_ = {server_->parent(), modello_->parent(), contesto_->parent()};
     urlCluster_ = scritta(yCluster, "Indirizzo di clusterAI", "Di solito http://127.0.0.1:8080");
     modelloCluster_ = scritta(yCluster, "Nome del modello", "Vuoto: usa quello caricato in clusterAI");
-    s = scheda(yCluster, "Chiave", "Serve solo se clusterAI è su un altro computer");
+    s = scheda(yCluster, "Chiave", "Serve se in clusterAI l'API è aperta alla rete");
     chiave_ = new Fl_Box(s->x() + s->w() - DESTRA, s->y() + 10, DESTRA - 16, 32);
     chiave_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     s->resizable(chiave_);

@@ -173,6 +173,10 @@ int esegui(const std::vector<std::string>& argomenti, const std::filesystem::pat
             a.totale = totale;
             std::cout << scriviRiga(a) + "\n";
         });
+        Avanzamento raccolta;
+        raccolta.atto = "Raccolta delle nuove leggi";
+        raccolta.fase = Avanzamento::Fase::Raccolta;
+        std::cout << scriviRiga(raccolta) + "\n";
     }
     Resoconto r;
     if (o.soloRaccolta)

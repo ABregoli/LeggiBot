@@ -55,6 +55,7 @@ private:
     void scrivi(const std::string& riga);
 
     bool iaDaConfigurare() const;
+    std::string caricamento() const;  // da quanto si carica il modello
     bool usaCluster() const;
     bool portaContesa() const;  // mancano llama-server o il modello
     void avviaIa();
@@ -75,6 +76,7 @@ private:
 
     Ia ia_ = Ia::Spenta;
     std::string motivoIa_;
+    std::chrono::steady_clock::time_point inizioAvvio_;
     std::string bilancio_;  // riga finale di LeggiBot: atti nuovi, riassunti, inviati
     bool iaFermata_ = false, lavoroFermato_ = false;
     std::vector<std::string> inAttesaDellIa_;  // comando da eseguire quando l'IA è pronta
@@ -101,6 +103,7 @@ private:
     std::mutex blocco_;
     std::condition_variable sveglia_;
     std::string urlIa_;
+    bool iaCluster_ = false;  // come urlIa_
     bool fine_ = false;
     std::thread controllo_;
 };

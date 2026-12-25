@@ -9,7 +9,7 @@ namespace leggibot {
 // Stringa vuota se manca. Su Windows cerca anche tra le variabili salvate dell'utente e del sistema:
 // un programma avviato da una finestra già aperta riceve l'ambiente di quando quella è stata aperta.
 std::string leggiToken();
-// Come sopra. Vuota se manca: su questo PC clusterAI non la chiede.
+// Come sopra. Vuota se manca: clusterAI la chiede solo se la sua API è aperta alla rete.
 std::string leggiChiaveIa();
 bool tokenValido(const std::string& token);
 // Il primo valido, altrimenti il primo non vuoto. Toglie spazi e virgolette attorno.

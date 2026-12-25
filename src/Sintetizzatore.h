@@ -49,9 +49,12 @@ private:
     std::function<void(const Avanzamento&)> segui_;
     Avanzamento stato_;
     Misura misura_;
-    std::chrono::steady_clock::time_point ultimaNotizia_, ultimoMostrato_;
+    std::chrono::steady_clock::time_point primoToken_, ultimaNotizia_, ultimoMostrato_;
     std::size_t blocco_;  // può ridursi se il contesto del modello è piccolo
 };
+
+// Che cosa fare quando clusterAI risponde 401 o 403.
+std::string chiaveRifiutata(const std::string& chiave);
 
 // Atto convertito da una legge di conversione, ricavato dal titolo senza passare dall'IA.
 std::string decretoConvertito(const std::string& titolo);

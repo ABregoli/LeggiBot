@@ -8,13 +8,14 @@
 namespace leggibot {
 
 struct Avanzamento {
-    enum class Fase { Attesa, Lettura, Scrittura, Finito };
+    // Raccolta e Collegamento vengono prima dei riassunti: "atto" descrive l'operazione.
+    enum class Fase { Attesa, Lettura, Scrittura, Finito, Raccolta, Collegamento };
 
     std::string atto;  // es. "Legge 18/12/2026, n. 234"
     int indice = 0, totale = 0;  // legge corrente e quante sono
     int parte = 0, parti = 0;    // parte = 0: sintesi finale
     Fase fase = Fase::Attesa;
-    int letti = 0, daLeggere = 0;  // token della richiesta in corso
+    int letti = 0, daLeggere = 0;  // token della richiesta in corso, 0 se il server non li comunica
     int scritti = 0;
     double velocita = 0;  // token al secondo della fase in corso, 0 se non ancora nota
     int percento = 0;     // testo della legge già letto

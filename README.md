@@ -42,7 +42,7 @@ LeggiBot può usare le API di clusterAI al posto di `llama-server`.
 
 1. Nel gestore di clusterAI avvia il server, con un contesto di almeno 8192 token. Con meno i testi vengono divisi in parti più piccole; sotto i 3000 LeggiBot si ferma.
 2. Nelle **Impostazioni** di LeggiBot scegli **clusterAI** come motore e scrivi il suo indirizzo. In `config.json` è `"motore": "clusterai"`.
-3. Se clusterAI è su un altro computer, copia la chiave dal suo gestore e salvala nella variabile d'ambiente `LEGGIBOT_CHIAVE_IA`, come per il token. Non va mai in `config.json`.
+3. Se in clusterAI l'API è aperta alla rete, serve la chiave anche dallo stesso PC: copia la chiave dal suo gestore e salvala nella variabile d'ambiente `LEGGIBOT_CHIAVE_IA`, come per il token. Non va mai in `config.json`.
 
 - clusterAI si accende e si spegne dal suo gestore, non da LeggiBot.
 - clusterAI e il `llama-server` di LeggiBot usano entrambi la porta 8080: tieni acceso solo uno dei due, oppure cambia la porta di clusterAI.
@@ -66,7 +66,7 @@ Ha l'aspetto di Windows 11 e segue il tema chiaro o scuro scelto in Windows. A s
 - **Impostazioni:** canale, motore dell'IA (`llama-server` con modello e contesto, oppure clusterAI con il suo indirizzo) e attesa. Token e chiave restano nelle variabili d'ambiente.
 - **Avvia IA / Ferma IA:** accende e spegne `llama-server`. Se non parte, il motivo compare in alto e nel registro. Chiudendo la finestra si spegne anche l'IA avviata da lì.
 - **Prova senza inviare** e **Invia su Telegram:** se l'IA è spenta la accendono e cominciano quando è pronta. L'invio chiede sempre conferma.
-- **Avanzamento:** mentre l'IA riassume si vedono legge e parte in corso, percentuale di testo letto, token letti e scritti, velocità e tempo. Il tempo rimanente è una stima e compare dopo il primo riassunto parziale.
+- **Avanzamento:** durante la raccolta si vede il tempo trascorso; se il server non dice quanto ha letto, al posto della percentuale c'è un trattino. Mentre l'IA riassume si vedono legge e parte in corso, percentuale di testo letto, token letti e scritti, velocità e tempo. Il tempo rimanente è una stima e compare dopo il primo riassunto parziale.
 - **Ferma:** interrompe il lavoro, che poi riprende da dove è arrivato.
 
 Per averla sul desktop: tasto destro su `LeggiBotUI.exe`, **Mostra altre opzioni**, **Invia a**, **Desktop (crea collegamento)**.

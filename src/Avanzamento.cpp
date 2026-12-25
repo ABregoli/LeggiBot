@@ -47,7 +47,7 @@ std::optional<Avanzamento> leggiRiga(const std::string& riga) {
         a.totale = json::intero(o, "totale", 0);
         a.parte = json::intero(o, "parte", 0);
         a.parti = json::intero(o, "parti", 0);
-        a.fase = static_cast<Avanzamento::Fase>(std::clamp(json::intero(o, "fase", 0), 0, 3));
+        a.fase = static_cast<Avanzamento::Fase>(std::clamp(json::intero(o, "fase", 0), 0, 5));
         a.letti = json::intero(o, "letti", 0);
         a.daLeggere = json::intero(o, "da_leggere", 0);
         a.scritti = json::intero(o, "scritti", 0);

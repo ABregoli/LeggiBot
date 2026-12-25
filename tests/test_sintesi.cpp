@@ -297,3 +297,27 @@ TEST_CASE("testo oltre il contesto: si riprova con parti più piccole") {
     };
     CHECK_THROWS_AS(p.riassumi(atto("26G00002", "2026-12-18")), ErroreDati);  // finisce, non gira all'infinito
 }
+
+TEST_CASE("avanzamento: anche da un server che non dice quanto ha letto") {
+    Prova p;
+    p.http.risposta = [](const RichiestaHttp& r) {
+        RispostaHttp out{200, "", {}};
+        for (const std::string riga : {R"(data: {"choices":[{"delta":{"content":"{\"cosa_cambia\":"}}]})",
+                                       R"(data: {"choices":[{"delta":{"content":"[\"Cambia\"]}"}}]})",
+                                       R"(data: {"choices":[{"delta":{},"finish_reason":"stop"}]})", "data: [DONE]"}) {
+            out.corpo += riga + "\n\n";
+            if (r.suRiga) r.suRiga(riga);
+        }
+        return out;
+    };
+    SintetizzatoreLlama ia(p.http, p.conf, {}, [](std::chrono::seconds) {});
+    std::vector<Avanzamento> visti;
+    ia.segui([&](const Avanzamento& a) { visti.push_back(*leggiRiga(scriviRiga(a))); });
+    CHECK(ia.riassumi(atto("26G00001", "2026-12-18"), p.memoria).cosaCambia.front() == "Cambia");
+    REQUIRE(visti.size() >= 3);
+    CHECK(visti[0].fase == Avanzamento::Fase::Attesa);
+    CHECK(visti[1].fase == Avanzamento::Fase::Scrittura);
+    CHECK(visti[1].daLeggere == 0);
+    CHECK(visti.back().fase == Avanzamento::Fase::Finito);
+    CHECK(visti.back().scritti == 2);
+}

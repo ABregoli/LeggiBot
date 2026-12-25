@@ -107,11 +107,6 @@ struct TestoTroppoLungo : ErroreDati {
     using ErroreDati::ErroreDati;
 };
 
-std::string chiaveRifiutata(const std::string& chiave) {
-    return chiave.empty() ? "clusterAI chiede una chiave: salvala nella variabile d'ambiente LEGGIBOT_CHIAVE_IA"
-                          : "clusterAI rifiuta la chiave: controlla la variabile d'ambiente LEGGIBOT_CHIAVE_IA";
-}
-
 [[noreturn]] void rifiuta(const std::string& motivo) {
     if (testo::contiene(motivo, "exceed_context_size")) throw TestoTroppoLungo("il testo supera il contesto del modello");
     throw ErroreDati("IA: " + testo::accorcia(testo::compatta(motivo), 200));
@@ -150,6 +145,11 @@ Risposta intera(const std::string& corpo) {
 }
 
 }  // namespace
+
+std::string chiaveRifiutata(const std::string& chiave) {
+    return chiave.empty() ? "clusterAI chiede una chiave: salvala nella variabile d'ambiente LEGGIBOT_CHIAVE_IA"
+                          : "clusterAI rifiuta la chiave: controlla la variabile d'ambiente LEGGIBOT_CHIAVE_IA";
+}
 
 std::string decretoConvertito(const std::string& titolo) {
     const auto b = testo::minuscolo(titolo);
@@ -198,6 +198,12 @@ int SintetizzatoreLlama::contesto() {
 }
 
 bool SintetizzatoreLlama::disponibile() {
+    if (segui_) {
+        Avanzamento a;
+        a.atto = "Collegamento a " + conf_.nomeIa();
+        a.fase = Avanzamento::Fase::Collegamento;
+        segui_(a);
+    }
     try {
         // 503 = modello in caricamento: i tentativi con attesa crescente gli danno tempo.
         if (eseguiConTentativi(http_, richiesta("/health", false), tentativi_, pausa_).stato != 200) {
@@ -325,7 +331,16 @@ void SintetizzatoreLlama::evento(const std::string& riga) {
         stato_.velocita = t->optValue<double>("predicted_per_second", 0);
         misura_.scrittura(stato_.scritti, stato_.velocita);
     } else {
-        return;
+        // Senza i conteggi del server ogni pezzo di testo vale un token.
+        const auto scelte = o->getArray("choices");
+        const auto scelta = scelte && scelte->size() > 0 ? scelte->getObject(0) : nullptr;
+        if (!scelta || json::stringa(scelta->getObject("delta"), "content").empty()) return;
+        if (stato_.fase != Avanzamento::Fase::Scrittura) primoToken_ = ora;
+        stato_.fase = Avanzamento::Fase::Scrittura;
+        ++stato_.scritti;
+        const double secondi = std::chrono::duration<double>(ora - primoToken_).count();
+        stato_.velocita = secondi > 0.5 ? (stato_.scritti - 1) / secondi : 0;
+        misura_.scrittura(stato_.scritti, stato_.velocita);
     }
     mostra(stato_.fase != prima || stato_.fase == Avanzamento::Fase::Lettura);
 }
