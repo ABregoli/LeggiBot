@@ -134,3 +134,32 @@ TEST_CASE("https: i certificati non validi vengono rifiutati") {
         CHECK(testo::contiene(e, "certificat"));
     }
 }
+
+TEST_CASE("telegram: la verifica controlla canale e permessi senza inviare nulla") {
+    HttpFinto h;
+    std::string ruolo = R"({"status":"administrator","can_post_messages":true})";
+    h.risposta = [&](const RichiestaHttp& r) -> RispostaHttp {
+        if (testo::contiene(r.url, "/getMe")) return {200, R"({"ok":true,"result":{"id":8123456789,"username":"mio_bot"}})", {}};
+        if (testo::contiene(r.url, "/getChatMember")) return {200, R"({"ok":true,"result":)" + ruolo + "}", {}};
+        return {200, R"({"ok":true,"result":{"id":-1001,"title":"Leggi","type":"channel"}})", {}};
+    };
+    PubblicatoreTelegram t(h, TOKEN, "@canale", {}, [](seconds) {});
+    CHECK(t.verifica() == "il bot @mio_bot può pubblicare su \"Leggi\" (@canale)");
+    CHECK(testo::contiene(h.richieste.back().corpo, "8123456789"));
+    for (const auto& r : h.richieste) CHECK_FALSE(testo::contiene(r.url, "sendMessage"));
+    ruolo = R"({"status":"administrator","can_post_messages":false})";
+    CHECK_THROWS_AS(t.verifica(), ErroreConfigurazione);
+    ruolo = R"({"status":"member"})";
+    CHECK_THROWS_AS(t.verifica(), ErroreConfigurazione);
+}
+
+TEST_CASE("telegram: il canale si può scrivere anche come link") {
+    CHECK(indirizzoCanale(" @mio_canale ") == "@mio_canale");
+    CHECK(indirizzoCanale("mio_canale") == "@mio_canale");
+    CHECK(indirizzoCanale("https://t.me/mio_canale/12") == "@mio_canale");
+    CHECK(indirizzoCanale("-1001234567890") == "-1001234567890");
+    CHECK(indirizzoCanale("https://t.me/c/1234567890/5") == "-1001234567890");
+    CHECK(indirizzoCanale("https://web.telegram.org/a/#-1001234567890") == "-1001234567890");
+    CHECK(indirizzoCanale("").empty());
+    CHECK_THROWS_AS(indirizzoCanale("https://t.me/+AbCdEf"), ErroreConfigurazione);
+}

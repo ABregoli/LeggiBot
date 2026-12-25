@@ -46,6 +46,9 @@ struct Configurazione {
 // Lancia ErroreConfigurazione con un messaggio leggibile.
 Configurazione leggiConfigurazione(const std::filesystem::path& file);
 
+// Porta alla forma accettata da Telegram (@nome oppure id) anche un link t.me o un nome senza chiocciola.
+// Lancia ErroreConfigurazione per i link d'invito, da cui il canale non si ricava.
+std::string indirizzoCanale(std::string canale);
 // Toglie "/" e "/v1" finali. Lancia ErroreConfigurazione se non è un indirizzo http o https utilizzabile.
 std::string indirizzoCluster(std::string url);
 // Vero se testi e chiave viaggerebbero in rete senza cifratura: http verso un altro computer.

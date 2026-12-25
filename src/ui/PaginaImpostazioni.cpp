@@ -59,7 +59,7 @@ PaginaImpostazioni::PaginaImpostazioni(int x, int y, int w, int h, std::filesyst
     constexpr const char* PROGRAMMI = "";
 #endif
     sezione(y, "Telegram");
-    canale_ = scritta(y, "Canale", "Per esempio @@mio_canale, oppure l'id di un canale privato");
+    canale_ = scritta(y, "Canale", "@@nome del link pubblico, o id -100... se è privato");
     auto* s = scheda(y, "Token del bot", "Non si scrive qui: resta nella variabile d'ambiente");
     token_ = new Fl_Box(s->x() + s->w() - DESTRA, s->y() + 10, DESTRA - 16, 32);
     token_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
@@ -215,7 +215,11 @@ void PaginaImpostazioni::salva() {
     // Un file non valido va corretto a mano: salvando si perderebbe quello che contiene.
     if (!leggibile_) return errore("Correggi prima config.json, poi riapri questa pagina.");
     Impostazioni i;
-    i.canale = testo::ripulisci(canale_->value());
+    try {
+        i.canale = indirizzoCanale(canale_->value());
+    } catch (const std::exception& e) {
+        return errore(e.what());
+    }
     i.usaCluster = motore_->value() == 1;
     i.modelloCluster = testo::ripulisci(modelloCluster_->value());
     try {

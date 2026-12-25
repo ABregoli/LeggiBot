@@ -109,7 +109,8 @@ int verifica(const Configurazione& c, IClientHttp& http, const std::string& toke
     });
     controlla("Telegram", [&] {
         if (token.empty()) throw ErroreConfigurazione("manca LEGGIBOT_TOKEN");
-        return "token valido, bot @" + PubblicatoreTelegram(http, token, c.canale, una, pausaReale).nomeBot();
+        if (c.canale.empty() || c.canale == "@il_mio_canale") throw ErroreConfigurazione("manca il canale");
+        return PubblicatoreTelegram(http, token, c.canale, una, pausaReale).verifica();
     });
     return bene ? OK : PROBLEMI;
 }

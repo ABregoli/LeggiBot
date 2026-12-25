@@ -3,7 +3,6 @@
 #include <ostream>
 
 #include "Errori.h"
-#include "Json.h"
 #include "Messaggi.h"
 
 namespace leggibot {
@@ -22,7 +21,7 @@ std::optional<std::chrono::seconds> attesaTelegram(const RispostaHttp& r) {
 }
 
 // Controlla la risposta e restituisce il campo "result".
-json::Oggetto::Ptr risultato(const RispostaHttp& r) {
+json::Oggetto::Ptr risultato(const RispostaHttp& r, const std::string& canale) {
     json::Oggetto::Ptr o;
     try {
         o = json::oggetto(r.corpo);
@@ -34,8 +33,12 @@ json::Oggetto::Ptr risultato(const RispostaHttp& r) {
     const auto descrizione = json::stringa(o, "description");
     const std::string m = "Telegram: " + std::to_string(r.stato) + " " + descrizione;
     if (r.stato == 401 || r.stato == 404) throw ErroreConfigurazione(m + " (controlla LEGGIBOT_TOKEN)");
-    if (r.stato == 403 || descrizione.find("chat not found") != std::string::npos ||
-        descrizione.find("not enough rights") != std::string::npos ||
+    if (descrizione.find("chat not found") != std::string::npos)
+        throw ErroreConfigurazione(
+            "Telegram non trova " + canale + " (chat not found): " +
+            (canale.rfind('@', 0) == 0 ? "il titolo del canale non basta, serve il nome del link pubblico t.me/... o l'id, se è privato"
+                                       : "controlla l'id e che il bot sia amministratore del canale"));
+    if (r.stato == 403 || descrizione.find("not enough rights") != std::string::npos ||
         descrizione.find("chat_id is empty") != std::string::npos)
         throw ErroreConfigurazione(m + " (controlla \"canale\" e che il bot sia amministratore)");
     throw ErroreDati(m);
@@ -66,18 +69,32 @@ long long PubblicatoreTelegram::pubblica(const std::string& html) {
     q->set("parse_mode", "HTML");
     q->set("link_preview_options", anteprima);
 
-    RichiestaHttp r;
-    r.metodo = "POST";
-    r.url = indirizzo_ + "/bot" + token_ + "/sendMessage";
-    r.corpo = json::scrivi(q);
-    const auto o = risultato(eseguiConTentativi(http_, r, tentativi_, pausa_, attesaTelegram));
-    return json::intero(o, "message_id", 0);
+    return json::intero(chiama("sendMessage", q), "message_id", 0);
 }
 
-std::string PubblicatoreTelegram::nomeBot() {
+json::Oggetto::Ptr PubblicatoreTelegram::chiama(const std::string& metodo, const json::Oggetto::Ptr& dati) {
     RichiestaHttp r;
-    r.url = indirizzo_ + "/bot" + token_ + "/getMe";
-    return json::stringa(risultato(eseguiConTentativi(http_, r, tentativi_, pausa_, attesaTelegram)), "username");
+    r.metodo = "POST";
+    r.url = indirizzo_ + "/bot" + token_ + "/" + metodo;
+    r.corpo = json::scrivi(dati);
+    return risultato(eseguiConTentativi(http_, r, tentativi_, pausa_, attesaTelegram), canale_);
+}
+
+std::string PubblicatoreTelegram::verifica() {
+    const auto bot = chiama("getMe", new json::Oggetto);
+    const std::string nome = "@" + json::stringa(bot, "username");
+    json::Oggetto::Ptr q = new json::Oggetto;
+    q->set("chat_id", canale_);
+    const auto canale = chiama("getChat", q);
+    q->set("user_id", bot->get("id"));
+    const auto ruolo = chiama("getChatMember", q);
+    const auto stato = json::stringa(ruolo, "status");
+    const bool amministratore = stato == "administrator" || stato == "creator";
+    // Nei canali serve anche il permesso di pubblicare; nei gruppi il campo non c'è.
+    if (!amministratore || json::stringa(ruolo, "can_post_messages") == "false")
+        throw ErroreConfigurazione("il bot " + nome + " non può pubblicare su \"" + json::stringa(canale, "title") +
+                                   "\": rendilo amministratore con il permesso di pubblicare messaggi");
+    return "il bot " + nome + " può pubblicare su \"" + json::stringa(canale, "title") + "\" (" + canale_ + ")";
 }
 
 long long PubblicatoreSchermo::pubblica(const std::string& html) {

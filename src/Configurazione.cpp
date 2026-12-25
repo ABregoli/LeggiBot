@@ -58,6 +58,23 @@ bool suQuestoPc(const std::string& host) {
 
 }  // namespace
 
+std::string indirizzoCanale(std::string c) {
+    c = testo::ripulisci(c);
+    // Telegram Web mette l'id dopo "#".
+    if (testo::contiene(c, "web.telegram.org/") && testo::contiene(c, "#")) c.erase(0, c.find('#') + 1);
+    for (const char* inizio : {"https://", "http://", "t.me/", "telegram.me/"})
+        if (testo::minuscolo(c).rfind(inizio, 0) == 0) c.erase(0, std::string(inizio).size());
+    if (c.rfind('+', 0) == 0 || c.rfind("joinchat/", 0) == 0)
+        throw ErroreConfigurazione("un link d'invito non basta: per un canale privato serve l'id, che comincia con -100");
+    // Link a un messaggio di un canale privato: t.me/c/1234567890/5
+    const bool privato = c.rfind("c/", 0) == 0;
+    if (privato) c.erase(0, 2);
+    if (const auto fine = c.find_first_of("/?"); fine != std::string::npos) c.erase(fine);
+    if (privato) return "-100" + c;
+    const bool numero = !c.empty() && c.find_first_not_of("-0123456789") == std::string::npos;
+    return c.empty() || numero || c.front() == '@' ? c : "@" + c;
+}
+
 std::string indirizzoCluster(std::string url) {
     url = testo::ripulisci(url);
     const auto togliBarre = [&] {
@@ -98,6 +115,11 @@ Configurazione leggiConfigurazione(const std::filesystem::path& file) {
 
     Configurazione c;
     testoSePresente(o, "canale", c.canale);
+    try {
+        c.canale = indirizzoCanale(c.canale);
+    } catch (const ErroreConfigurazione&) {
+        // Resta com'è: lo segnalano la verifica e la pagina Impostazioni, che deve potersi aprire.
+    }
     if (const auto t = o->getArray("temi")) {
         c.temi.clear();
         for (std::size_t i = 0; i < t->size(); ++i) {

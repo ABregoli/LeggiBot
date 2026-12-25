@@ -4,6 +4,7 @@
 #include <string>
 
 #include "ClientHttp.h"
+#include "Json.h"
 
 namespace leggibot {
 
@@ -23,9 +24,11 @@ public:
                          Pausa pausa, std::string indirizzo = "https://api.telegram.org");
     bool prova() const override { return false; }
     long long pubblica(const std::string& html) override;
-    std::string nomeBot();  // controlla il token senza inviare nulla
+    // Controlla token, canale e permessi del bot senza inviare nulla. Restituisce un testo da mostrare.
+    std::string verifica();
 
 private:
+    json::Oggetto::Ptr chiama(const std::string& metodo, const json::Oggetto::Ptr& dati);
     IClientHttp& http_;
     std::string token_, canale_;
     PoliticaTentativi tentativi_;
