@@ -46,10 +46,6 @@ struct Impostazioni {
 // Aggiorna solo questi campi e lascia intatti gli altri. Crea il file se manca.
 void salvaImpostazioni(const std::filesystem::path& file, const Impostazioni& i);
 
-// Legge LEGGIBOT_TOKEN. Stringa vuota se manca.
-std::string leggiToken();
-bool tokenValido(const std::string& token);
-
 std::string versoUtf8(const std::filesystem::path& p);
 std::filesystem::path daUtf8(const std::string& s);
 

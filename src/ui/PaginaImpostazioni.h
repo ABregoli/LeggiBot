@@ -20,7 +20,7 @@ public:
 
     void carica();       // rilegge i valori da config.json
     bool modificata() const;
-    void aggiornaColori();
+    void aggiornaColori();  // anche lo stato del token
 
 private:
     Fl_Group* scheda(int& y, const char* titolo, const char* descrizione);
@@ -35,6 +35,7 @@ private:
     std::vector<Fl_Box*> secondari_;
     std::vector<std::string> caricati_;
     bool leggibile_ = true;  // falso se config.json contiene errori
+    Fl_Box* token_;
     Fl_Input *canale_, *server_, *modello_;
     Fl_Int_Input *contesto_, *attesa_;
 };

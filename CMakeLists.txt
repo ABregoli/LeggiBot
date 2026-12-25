@@ -51,6 +51,7 @@ add_library(leggibot_core STATIC
   src/ServerLlama.cpp
   src/Sintetizzatore.cpp
   src/Testo.cpp
+  src/Token.cpp
   src/Verificatore.cpp)
 target_include_directories(leggibot_core PUBLIC src)
 target_link_libraries(leggibot_core PUBLIC

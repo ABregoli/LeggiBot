@@ -8,6 +8,7 @@
 #include "Configurazione.h"
 #include "Registro.h"
 #include "Testo.h"
+#include "Token.h"
 
 using namespace prove;
 using std::chrono::seconds;
@@ -80,6 +81,16 @@ TEST_CASE("sicurezza: il token non finisce mai nei messaggi") {
     CHECK(tokenValido(TOKEN));
     CHECK_FALSE(tokenValido("abc:def"));
     CHECK_FALSE(tokenValido(TOKEN + "/x"));
+}
+
+TEST_CASE("token: vale il primo valido, senza spazi né virgolette") {
+    CHECK(scegliToken({}).empty());
+    CHECK(scegliToken({"", "  "}).empty());
+    CHECK(scegliToken({"", TOKEN}) == TOKEN);                    // salvata dopo l'avvio
+    CHECK(scegliToken({"vecchio", TOKEN}) == TOKEN);             // corretta dopo l'avvio
+    CHECK(scegliToken({" \"" + TOKEN + "\" \n"}) == TOKEN);
+    CHECK_FALSE(tokenValido(scegliToken({"", "sbagliato"})));    // resta riconoscibile come errore
+    CHECK(scegliToken({"", "sbagliato"}) == "sbagliato");
 }
 
 // Richiede Internet: si attiva con LEGGIBOT_TEST_RETE=1.

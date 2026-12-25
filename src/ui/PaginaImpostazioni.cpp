@@ -8,6 +8,7 @@
 
 #include "Tema.h"
 #include "Testo.h"
+#include "Token.h"
 
 namespace leggibot::ui {
 
@@ -63,10 +64,9 @@ PaginaImpostazioni::PaginaImpostazioni(int x, int y, int w, int h, std::filesyst
     s->resizable(canale_);
     s->end();
     s = scheda(y, "Token del bot", "Non si scrive qui: resta nella variabile d'ambiente");
-    auto* token = new Fl_Box(s->x() + s->w() - DESTRA, s->y() + 13, DESTRA - 16, 32,
-                             leggiToken().empty() ? "LEGGIBOT_TOKEN non trovata" : "LEGGIBOT_TOKEN trovata");
-    token->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-    s->resizable(token);
+    token_ = new Fl_Box(s->x() + s->w() - DESTRA, s->y() + 13, DESTRA - 16, 32);
+    token_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+    s->resizable(token_);
     s->end();
 
     sezione(y, "IA locale");
@@ -137,6 +137,13 @@ Fl_Int_Input* PaginaImpostazioni::numero(int& y, const char* titolo, const char*
 
 void PaginaImpostazioni::aggiornaColori() {
     for (auto* b : secondari_) b->labelcolor(tema::attenuato());
+    // Si dice solo se c'è: il valore non compare mai.
+    const auto token = leggiToken();
+    const bool valido = tokenValido(token);
+    token_->label(token.empty() ? "LEGGIBOT_TOKEN non trovata"
+                  : valido      ? "LEGGIBOT_TOKEN trovata"
+                                : "LEGGIBOT_TOKEN trovata, ma non sembra un token");
+    token_->labelcolor(valido ? tema::verde() : tema::ambra());
 }
 
 std::vector<std::string> PaginaImpostazioni::valori() const {

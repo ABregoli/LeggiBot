@@ -15,6 +15,7 @@
 #include "Pubblicatore.h"
 #include "Registro.h"
 #include "Sintetizzatore.h"
+#include "Token.h"
 
 #ifdef _WIN32
 #include <windows.h>

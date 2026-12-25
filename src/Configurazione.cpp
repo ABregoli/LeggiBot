@@ -133,30 +133,4 @@ void salvaImpostazioni(const std::filesystem::path& file, const Impostazioni& i)
     std::filesystem::rename(provvisorio, file);
 }
 
-std::string leggiToken() {
-#ifdef _WIN32
-    char* v = nullptr;
-    std::size_t n = 0;
-    std::string r;
-    if (_dupenv_s(&v, &n, "LEGGIBOT_TOKEN") == 0 && v) r = v;
-    std::free(v);
-#else
-    const char* v = std::getenv("LEGGIBOT_TOKEN");
-    std::string r = v ? v : "";
-#endif
-    return testo::ripulisci(r);
-}
-
-bool tokenValido(const std::string& t) {
-    const auto due = t.find(':');
-    if (due == std::string::npos || due == 0 || t.size() - due - 1 < 20) return false;
-    for (std::size_t i = 0; i < t.size(); ++i) {
-        const char c = t[i];
-        const bool cifra = c >= '0' && c <= '9';
-        const bool lettera = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '-';
-        if (i < due ? !cifra : (i > due && !cifra && !lettera)) return false;
-    }
-    return true;
-}
-
 }  // namespace leggibot

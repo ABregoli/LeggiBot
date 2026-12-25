@@ -21,6 +21,7 @@
 #include "ServerLlama.h"
 #include "Tema.h"
 #include "Testo.h"
+#include "Token.h"
 
 namespace leggibot::ui {
 
@@ -374,6 +375,7 @@ void FinestraPrincipale::aggiornaColori() {
 void FinestraPrincipale::vaiA(int voce) {
     barra_->value(voce);
     // Le modifiche non ancora salvate restano dove sono.
+    if (voce == voceImpostazioni_) impostazioni_->aggiornaColori();
     if (voce == voceImpostazioni_ && !impostazioni_->modificata()) impostazioni_->carica();
 }
 
@@ -716,9 +718,13 @@ void FinestraPrincipale::invia() {
         AB_Toast::notify(AB_Toast::WARNING, "Manca il canale", "Scrivi prima il tuo canale Telegram e salva.", 8);
         return;
     }
-    if (leggiToken().empty())
-        return fl_alert("Manca la variabile d'ambiente LEGGIBOT_TOKEN con il token del bot.\n"
-                        "Dopo averla creata chiudi e riapri questa finestra.");
+    const auto token = leggiToken();
+    if (token.empty())
+        return fl_alert("Non trovo la variabile d'ambiente LEGGIBOT_TOKEN.\n"
+                        "Creala tra le variabili dell'utente, con questo nome esatto e il token del bot come valore.");
+    if (!tokenValido(token))
+        return fl_alert("Il valore di LEGGIBOT_TOKEN non sembra un token.\n"
+                        "Copialo da BotFather per intero: numeri, due punti, poi lettere e numeri.");
     if (fl_choice("Le nuove leggi verranno pubblicate su %s, visibili a tutti gli iscritti. Continuare?", "Annulla",
                   "Pubblica", nullptr, conf_->canale.c_str()) == 1)
         chiedi({}, true);

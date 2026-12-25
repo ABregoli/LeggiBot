@@ -20,7 +20,7 @@ Il programma parte, lavora e si chiude. Se il PC è rimasto spento, al riavvio r
 1. In Telegram scrivi a **@BotFather**, usa `/newbot` e conserva il token.
 2. Crea il canale e aggiungi il bot come **amministratore** con il permesso di pubblicare.
 3. In `config.json` scrivi il nome del canale, per esempio `"canale": "@mio_canale"`. Per un canale privato usa l'id numerico tra virgolette, per esempio `"-1001234567890"`.
-4. Salva il token in una variabile d'ambiente: menu Start, "Modifica le variabili di ambiente per l'account", **Nuova**, nome `LEGGIBOT_TOKEN`, valore il token. Poi riapri il terminale.
+4. Salva il token in una variabile d'ambiente: menu Start, "Modifica le variabili di ambiente per l'account", **Nuova**, nome `LEGGIBOT_TOKEN`, valore il token. Non serve riavviare: il programma la cerca anche tra le variabili salvate.
 
 Il token non va mai in `config.json`: se lo trova lì, il programma si ferma.
 
