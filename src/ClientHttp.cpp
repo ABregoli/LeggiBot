@@ -11,6 +11,7 @@
 #include <Poco/URI.h>
 
 #ifdef LEGGIBOT_TLS_WINDOWS
+#include <Poco/Error.h>
 #include <Poco/Net/X509Certificate.h>
 #include <windows.h>
 #include <wincrypt.h>
@@ -33,9 +34,16 @@ constexpr std::size_t MASSIMO_RISPOSTA = 200u * 1024 * 1024;
 Poco::Net::Context::Ptr contestoTls() {
     using Poco::Net::Context;
 #if defined(LEGGIBOT_TLS_WINDOWS)
-    // Schannel: usa i certificati radice di Windows, aggiornati dal sistema.
-    static Context::Ptr c = new Context(Context::TLS_CLIENT_USE, "", Context::VERIFY_RELAXED,
-                                        Context::OPT_USE_STRONG_CRYPTO | Context::OPT_TRUST_ROOTS_WIN_CERT_STORE);
+    // Con VERIFY_STRICT è Windows (Schannel) a verificare la catena durante la connessione.
+    // Il controllo aggiuntivo di POCO è spento perché cerca la radice in una copia dell'archivio
+    // letta all'avvio: rifiuta anche siti validi se Windows non aveva ancora scaricato la radice.
+    // Nome, scadenza e catena li ricontrolla sempre verificaCertificato, qui sotto.
+    static Context::Ptr c = [] {
+        Context::Ptr nuovo = new Context(Context::TLS_CLIENT_USE, "", Context::VERIFY_STRICT,
+                                         Context::OPT_USE_STRONG_CRYPTO | Context::OPT_TRUST_ROOTS_WIN_CERT_STORE);
+        nuovo->enableExtendedCertificateVerification(false);
+        return nuovo;
+    }();
 #else
     static Context::Ptr c = new Context(Context::TLS_CLIENT_USE, "", "", "", Context::VERIFY_RELAXED, 9, true);
 #endif
@@ -43,9 +51,8 @@ Poco::Net::Context::Ptr contestoTls() {
 }
 
 #if defined(LEGGIBOT_TLS_WINDOWS)
-// POCO con Schannel accetta "*.esempio.it" anche per "a.b.esempio.it". Qui si ripete il controllo
-// con le regole complete di Windows (nome, scadenza, catena, radice) subito dopo la connessione
-// e prima di inviare qualunque dato.
+// Controllo con le regole complete di Windows (nome, scadenza, catena, radice), subito dopo la
+// connessione e prima di inviare qualunque dato. È lo stesso usato da curl e dai browser su Windows.
 void verificaCertificato(PCCERT_CONTEXT certificato, const std::string& host) {
     std::wstring nome(host.begin(), host.end());  // i nomi host sono ASCII
     CERT_CHAIN_PARA parametri{};
@@ -66,7 +73,10 @@ void verificaCertificato(PCCERT_CONTEXT certificato, const std::string& host) {
     esito.cbSize = sizeof esito;
     const BOOL fatto = CertVerifyCertificateChainPolicy(CERT_CHAIN_POLICY_SSL, catena, &politica, &esito);
     CertFreeCertificateChain(catena);
-    if (!fatto || esito.dwError != 0) throw Poco::Net::SSLException("certificato non valido per " + host);
+    if (!fatto) throw Poco::Net::SSLException("certificato non verificabile");
+    if (esito.dwError != 0)
+        throw Poco::Net::SSLException("certificato non valido per " + host + ": " +
+                                      testo::ripulisci(Poco::Error::getMessage(esito.dwError)));
 }
 
 class SessioneHttps : public Poco::Net::HTTPSClientSession {

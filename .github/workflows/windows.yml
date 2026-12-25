@@ -104,7 +104,15 @@ jobs:
           New-Item -ItemType Directory -Force $d | Out-Null
           Invoke-WebRequest https://raw.githubusercontent.com/nlohmann/json/develop/tests/thirdparty/doctest/doctest.h -OutFile "$d\doctest.h"
 
+      - name: POCO gia compilato
+        id: poco
+        uses: actions/cache/restore@v6
+        with:
+          path: C:\AB_Project\ABLib\poco
+          key: poco-b7d3bdaea-1
+
       - name: POCO nella cartella dei sorgenti
+        if: steps.poco.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           $p = "C:\AB_Project\ABLib\poco"
@@ -117,6 +125,13 @@ jobs:
             cmake --build $p --config $c --parallel --target Foundation XML JSON Util Net NetSSLWin
             if ($LASTEXITCODE) { exit 1 }
           }
+
+      - name: Conserva POCO
+        if: steps.poco.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: C:\AB_Project\ABLib\poco
+          key: poco-b7d3bdaea-1
 
       - run: cmake --preset mie-librerie
       - run: cmake --build --preset mie-librerie
