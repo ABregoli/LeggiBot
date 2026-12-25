@@ -4,8 +4,16 @@ project(LeggiBot VERSION 1.0.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
-if(MSVC)
+
+# Con il triplet di vcpkg tutto è statico. Con librerie compilate a parte resta il
+# runtime normale di Visual Studio (/MD), lo stesso usato da POCO se non si cambia nulla.
+if(MSVC AND VCPKG_TARGET_TRIPLET STREQUAL "x64-windows-leggibot")
   set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
+set(LEGGIBOT_LIBRERIE "" CACHE PATH "Cartella con poco, sqlite-master e json-develop già compilati (vuota: usa vcpkg)")
+if(LEGGIBOT_LIBRERIE)
+  include(cmake/LibrerieLocali.cmake)
 endif()
 
 if(WIN32)
@@ -17,7 +25,9 @@ else()
   set(LEGGIBOT_TLS Poco::NetSSL)
 endif()
 find_package(SQLite3 REQUIRED)
-find_package(doctest CONFIG REQUIRED)
+if(NOT TARGET doctest::doctest)
+  find_package(doctest CONFIG REQUIRED)
+endif()
 
 add_library(leggibot_core STATIC
   src/Archivio.cpp
@@ -49,6 +59,9 @@ endif()
 
 add_executable(LeggiBot src/main.cpp)
 target_link_libraries(LeggiBot PRIVATE leggibot_core)
+if(LEGGIBOT_LIBRERIE)
+  leggibot_copia_dll(LeggiBot)
+endif()
 
 enable_testing()
 add_executable(leggibot_test
@@ -61,4 +74,7 @@ add_executable(leggibot_test
   tests/test_verificatore.cpp)
 target_link_libraries(leggibot_test PRIVATE leggibot_core doctest::doctest)
 target_compile_definitions(leggibot_test PRIVATE LEGGIBOT_CARTELLA="${CMAKE_SOURCE_DIR}")
+if(LEGGIBOT_LIBRERIE)
+  leggibot_copia_dll(leggibot_test)
+endif()
 add_test(NAME leggibot_test COMMAND leggibot_test)

@@ -131,6 +131,34 @@ La prima configurazione compila POCO e OpenSSL dai sorgenti: può durare 25 minu
 
 Se qualcosa va storto con POCO, cancella la cartella `build` e ripeti: la configurazione conserva i percorsi di un tentativo precedente.
 
+### Usare le proprie librerie
+
+Il preset `mie-librerie` non usa vcpkg: prende POCO, SQLite e doctest da `C:\AB_Project\ABLib`.
+
+| Libreria | Dove la cerca | Per cambiarla |
+|---|---|---|
+| POCO | `poco` | `-DLEGGIBOT_POCO=...` |
+| SQLite | `sqlite-master\sqlite-master` | `-DLEGGIBOT_SQLITE=...` |
+| doctest | `json-develop\tests\thirdparty` | `-DLEGGIBOT_DOCTEST=...` |
+
+POCO deve avere `NetSSL_Win`, il modulo HTTPS di Windows, che di norma è spento. Si aggiunge una volta sola:
+
+```
+cd C:\AB_Project\ABLib\poco
+cmake -S . -B . -DENABLE_NETSSL_WIN=ON
+cmake --build . --config Release --parallel --target Foundation XML JSON Util Net NetSSLWin
+```
+
+Poi, nella cartella di LeggiBot:
+
+```
+cmake --preset mie-librerie
+cmake --build --preset mie-librerie
+ctest --preset mie-librerie
+```
+
+`LeggiBot.exe` è in `build-mie\Release`, con accanto le DLL che gli servono. Per il Debug usa `--config Debug` con POCO e il preset `mie-librerie-debug` per compilare e provare LeggiBot.
+
 | Modulo | Compito |
 |---|---|
 | `IFonteAtti`, `FonteNormattiva` | Raccolta degli atti; per cambiare fonte basta una nuova implementazione |

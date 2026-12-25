@@ -77,3 +77,53 @@ jobs:
           name: LeggiBot-windows-x64
           path: pacchetto
           if-no-files-found: error
+
+  # Segue il README, "Usare le proprie librerie": stessa disposizione delle cartelle, niente vcpkg.
+  mie-librerie:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: SQLite dai sorgenti
+        shell: cmd
+        run: |
+          mkdir C:\AB_Project\ABLib\sqlite-master
+          git clone --quiet --depth 1 https://github.com/sqlite/sqlite C:\AB_Project\ABLib\sqlite-master\sqlite-master || exit /b 1
+          cd /d C:\AB_Project\ABLib\sqlite-master\sqlite-master
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+          nmake /nologo /f Makefile.msc sqlite3.dll || exit /b 1
+          mkdir lib include
+          copy sqlite3.lib lib || exit /b 1
+          copy sqlite3.h include || exit /b 1
+
+      - name: doctest
+        shell: pwsh
+        run: |
+          $d = "C:\AB_Project\ABLib\json-develop\tests\thirdparty\doctest"
+          New-Item -ItemType Directory -Force $d | Out-Null
+          Invoke-WebRequest https://raw.githubusercontent.com/nlohmann/json/develop/tests/thirdparty/doctest/doctest.h -OutFile "$d\doctest.h"
+
+      - name: POCO nella cartella dei sorgenti
+        shell: pwsh
+        run: |
+          $p = "C:\AB_Project\ABLib\poco"
+          git init --quiet $p
+          git -C $p fetch --quiet --depth 1 https://github.com/pocoproject/poco b7d3bdaea2df35a3ce92b5f371f434f3b2989969
+          git -C $p checkout --quiet FETCH_HEAD
+          cmake -S $p -B $p -G "Visual Studio 17 2022" -A x64 -DENABLE_NETSSL_WIN=ON -DENABLE_NETSSL=OFF -DENABLE_CRYPTO=OFF -DENABLE_JWT=OFF
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($c in "Release", "Debug") {
+            cmake --build $p --config $c --parallel --target Foundation XML JSON Util Net NetSSLWin
+            if ($LASTEXITCODE) { exit 1 }
+          }
+
+      - run: cmake --preset mie-librerie
+      - run: cmake --build --preset mie-librerie
+      - run: ctest --preset mie-librerie
+        env:
+          LEGGIBOT_TEST_RETE: "1"
+      - run: cmake --build --preset mie-librerie-debug
+      - run: ctest --preset mie-librerie-debug
+        env:
+          LEGGIBOT_TEST_RETE: "1"

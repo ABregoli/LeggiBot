@@ -12,17 +12,59 @@
         "VCPKG_TARGET_TRIPLET": "x64-windows-leggibot",
         "VCPKG_OVERLAY_TRIPLETS": "${sourceDir}/triplets"
       }
+    },
+    {
+      "name": "mie-librerie",
+      "displayName": "Windows x64 con le librerie in C:/AB_Project/ABLib",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/build-mie",
+      "cacheVariables": {
+        "LEGGIBOT_LIBRERIE": "C:/AB_Project/ABLib"
+      }
     }
   ],
   "buildPresets": [
-    { "name": "windows", "configurePreset": "windows", "configuration": "Release" }
+    {
+      "name": "windows",
+      "configurePreset": "windows",
+      "configuration": "Release"
+    },
+    {
+      "name": "mie-librerie",
+      "configurePreset": "mie-librerie",
+      "configuration": "Release"
+    },
+    {
+      "name": "mie-librerie-debug",
+      "configurePreset": "mie-librerie",
+      "configuration": "Debug"
+    }
   ],
   "testPresets": [
     {
       "name": "windows",
       "configurePreset": "windows",
       "configuration": "Release",
-      "output": { "outputOnFailure": true }
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "mie-librerie",
+      "configurePreset": "mie-librerie",
+      "configuration": "Release",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "mie-librerie-debug",
+      "configurePreset": "mie-librerie",
+      "configuration": "Debug",
+      "output": {
+        "outputOnFailure": true
+      }
     }
   ]
 }
