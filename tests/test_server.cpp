@@ -135,24 +135,40 @@ TEST_CASE("processo: righe, codice di uscita e arresto") {
     CHECK(finito);
 }
 
-TEST_CASE("motore dell'IA: locale se non detto, remoto con indirizzo, mai la chiave nel file") {
+TEST_CASE("motore dell'IA: locale se non detto, clusterAI con indirizzo, mai la chiave nel file") {
     Cartella d;
     const auto f = d.percorso / "config.json";
     scrivi(f, "{}");
-    CHECK_FALSE(leggiConfigurazione(f).iaRemota);
+    CHECK_FALSE(leggiConfigurazione(f).usaCluster);
     Impostazioni i;
-    i.iaRemota = true;
-    i.urlRemoto = "https://ia.esempio.it/";
-    i.modelloRemoto = "grande";
+    i.usaCluster = true;
+    i.urlCluster = "https://ia.esempio.it/v1/";
+    i.modelloCluster = "grande";
     salvaImpostazioni(f, i);
     const auto c = leggiConfigurazione(f);
-    CHECK(c.iaRemota);
-    CHECK(c.urlRemoto == "https://ia.esempio.it");
-    CHECK(c.modelloRemoto == "grande");
+    CHECK(c.usaCluster);
+    CHECK(c.urlCluster == "https://ia.esempio.it");
+    CHECK(c.modelloCluster == "grande");
     scrivi(f, R"({"modello":{"motore":"altro"}})");
     CHECK_THROWS_AS(leggiConfigurazione(f), ErroreConfigurazione);
-    scrivi(f, R"({"modello":{"remoto":{"chiave":"x"}}})");
+    scrivi(f, R"({"modello":{"clusterai":{"chiave":"x"}}})");
     CHECK_THROWS_AS(leggiConfigurazione(f), ErroreConfigurazione);
+}
+
+TEST_CASE("clusterAI: indirizzi, traffico in chiaro e porta in comune") {
+    CHECK(indirizzoCluster(" http://127.0.0.1:8080/v1/ ") == "http://127.0.0.1:8080");
+    for (const char* u : {"", "127.0.0.1:8080", "ftp://a", "http://", "http://utente:chiave@pc:8080", "http://pc/?key=1"})
+        CHECK_THROWS_AS(indirizzoCluster(u), ErroreConfigurazione);
+    CHECK_FALSE(viaggiaInChiaro("http://127.0.0.1:8080"));
+    CHECK_FALSE(viaggiaInChiaro("http://localhost:8080"));
+    CHECK_FALSE(viaggiaInChiaro("https://pc:8080"));
+    CHECK(viaggiaInChiaro("http://192.168.1.20:8080"));
+    Configurazione c;
+    CHECK(stessaPorta(c));
+    c.urlCluster = "http://127.0.0.1:8081";
+    CHECK_FALSE(stessaPorta(c));
+    c.urlCluster = "http://192.168.1.20:8080";
+    CHECK_FALSE(stessaPorta(c));
 }
 
 TEST_CASE("elenco: gli atti più recenti per primi") {

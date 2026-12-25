@@ -54,7 +54,9 @@ private:
     void aggiornaComandi();
     void scrivi(const std::string& riga);
 
-    bool iaDaConfigurare() const;  // mancano llama-server o il modello
+    bool iaDaConfigurare() const;
+    bool usaCluster() const;
+    bool portaContesa() const;  // mancano llama-server o il modello
     void avviaIa();
     void fermaIa();
     void iaTerminata(int codice);

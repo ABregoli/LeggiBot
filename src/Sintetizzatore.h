@@ -1,4 +1,4 @@
-// Riassume gli atti con un modello locale servito da llama-server.
+// Riassume gli atti con llama-server o con clusterAI, che ne offre le stesse API.
 #pragma once
 #include <chrono>
 #include <functional>
@@ -23,13 +23,16 @@ public:
 
 class SintetizzatoreLlama : public ISintetizzatore {
 public:
-    SintetizzatoreLlama(IClientHttp& http, const Configurazione& c, PoliticaTentativi tentativi, Pausa pausa);
+    SintetizzatoreLlama(IClientHttp& http, const Configurazione& c, PoliticaTentativi tentativi, Pausa pausa,
+                        std::string chiave = {});  // la chiave parte solo verso clusterAI
     bool disponibile() override;
     Sintesi riassumi(const Atto& a, IMemoriaBlocchi& memoria) override;
     // Riceve l'avanzamento della legge in corso; indice e totale li conosce solo il motore.
     void segui(std::function<void(const Avanzamento&)> f) { segui_ = std::move(f); }
 
 private:
+    RichiestaHttp richiesta(const std::string& percorso, bool conChiave) const;
+    int contesto();  // token disponibili, 0 se il server non lo dice
     std::string chiedi(const std::string& istruzioni, const std::string& contenuto, bool jsonFinale, int massimoToken,
                        double temperatura);
     void evento(const std::string& riga);  // una riga della risposta in arrivo
@@ -39,6 +42,8 @@ private:
 
     IClientHttp& http_;
     Configurazione conf_;
+    std::string chiave_;
+    std::string modello_;  // con clusterAI si scopre chiedendo che cosa ha caricato
     PoliticaTentativi tentativi_;
     Pausa pausa_;
     std::function<void(const Avanzamento&)> segui_;

@@ -2,6 +2,11 @@
   "canale": "@il_mio_canale",
   "temi": ["fisco", "casa", "lavoro", "pensioni", "famiglia", "salute", "altro"],
   "modello": {
+    "motore": "locale",
+    "clusterai": {
+      "url": "http://127.0.0.1:8080",
+      "nome": ""
+    },
     "url": "http://127.0.0.1:8080",
     "nome": "locale",
     "caratteri_per_blocco": 12000,

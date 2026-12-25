@@ -35,11 +35,12 @@ Uso: LeggiBot [opzioni]
   --prova             come sopra, ma stampa i messaggi a schermo senza inviarli
   --solo-raccolta     scarica gli atti nel database e si ferma
   --stato             mostra la situazione del database
-  --verifica          controlla Normattiva, llama-server e Telegram senza inviare nulla
+  --verifica          controlla Normattiva, IA e Telegram senza inviare nulla
   --config FILE       usa un altro file di configurazione
   --aiuto             mostra questo testo
 
-Il token del bot va nella variabile d'ambiente LEGGIBOT_TOKEN.
+Il token del bot va nella variabile d'ambiente LEGGIBOT_TOKEN,
+la chiave di clusterAI (solo se la chiede) in LEGGIBOT_CHIAVE_IA.
 )";
 
 struct Opzioni {
@@ -81,7 +82,7 @@ void mostraStato(const Archivio& db) {
     }
 }
 
-int verifica(const Configurazione& c, IClientHttp& http, const std::string& token) {
+int verifica(const Configurazione& c, IClientHttp& http, const std::string& token, const std::string& chiaveIa) {
     PoliticaTentativi una;
     una.massimo = 1;
     bool bene = true;
@@ -101,9 +102,10 @@ int verifica(const Configurazione& c, IClientHttp& http, const std::string& toke
         if (s != 200) throw ErroreDati("risposta HTTP " + std::to_string(s));
         return std::string("raggiungibile");
     });
-    controlla("llama-server", [&] {
-        if (!SintetizzatoreLlama(http, c, una, pausaReale).disponibile()) throw ErroreTemporaneo("non risponde");
-        return "attivo su " + c.urlModello;
+    controlla(c.nomeIa(), [&] {
+        SintetizzatoreLlama ia(http, c, una, pausaReale, chiaveIa);
+        if (!ia.disponibile()) throw ErroreTemporaneo("non pronto su " + c.urlIa());
+        return "attivo su " + c.urlIa();
     });
     controlla("Telegram", [&] {
         if (token.empty()) throw ErroreConfigurazione("manca LEGGIBOT_TOKEN");
@@ -122,7 +124,8 @@ int esegui(const std::vector<std::string>& argomenti, const std::filesystem::pat
     }
     const auto c = leggiConfigurazione(o.config);
     const auto token = leggiToken();
-    registro::nascondi(token);
+    const auto chiaveIa = leggiChiaveIa();
+    registro::nascondi({token, chiaveIa});
 
     auto fileBlocco = c.database;
     fileBlocco += ".lock";
@@ -134,7 +137,7 @@ int esegui(const std::vector<std::string>& argomenti, const std::filesystem::pat
     registro::avvia(c.log);
 
     ClientHttpPoco http;
-    if (o.verifica) return verifica(c, http, token);
+    if (o.verifica) return verifica(c, http, token, chiaveIa);
 
     Archivio db(c.database);
     if (o.stato) {
@@ -152,7 +155,7 @@ int esegui(const std::vector<std::string>& argomenti, const std::filesystem::pat
     PoliticaTentativi tentativi;
     tentativi.massimo = c.tentativiRete;
     FonteNormattiva fonte(http, tentativi, pausaReale, std::chrono::seconds(c.attesaEsportazioneSecondi));
-    SintetizzatoreLlama ia(http, c, tentativi, pausaReale);
+    SintetizzatoreLlama ia(http, c, tentativi, pausaReale, chiaveIa);
     PubblicatoreTelegram telegram(http, token, c.canale, tentativi, pausaReale);
     PubblicatoreSchermo schermo(std::cout);
     IPubblicatore& canale = o.prova ? static_cast<IPubblicatore&>(schermo) : telegram;

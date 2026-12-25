@@ -234,13 +234,13 @@ FinestraPrincipale::FinestraPrincipale(std::filesystem::path cartella)
     impostazioni_ = new PaginaImpostazioni(x, Y, larga, h() - Y, config_, [this] {
         ricarica();
         try {
-            if (!iaDaConfigurare()) llama::argomenti(*conf_);
+            if (!usaCluster() && !iaDaConfigurare()) llama::argomenti(*conf_);
         } catch (const std::exception& e) {
             AB_Toast::notify(AB_Toast::WARNING, "Salvate, ma l'IA non può partire", e.what(), 15);
             return;
         }
         avvisa(AB_Toast::SUCCESS, "Impostazioni salvate",
-               server_.attivo() ? "Per usare le nuove, ferma e riavvia l'IA." : "");
+               server_.attivo() && !usaCluster() ? "Per usare le nuove, ferma e riavvia l'IA." : "");
     });
     pagine->end();
     contenuto->resizable(pagine);
@@ -483,16 +483,23 @@ FinestraPrincipale::~FinestraPrincipale() {
 }
 
 void FinestraPrincipale::ricarica() {
+    const std::string primaIa = conf_ ? conf_->nomeIa() + conf_->urlIa() : "";
     conf_.reset();
     try {
         if (std::filesystem::exists(config_)) conf_ = leggiConfigurazione(config_);
-        else scrivi("Benvenuto. Indica nelle Impostazioni canale, llama-server e modello.");
+        else scrivi("Benvenuto. Indica nelle Impostazioni il canale e il motore dell'IA.");
     } catch (const std::exception& e) {
         scrivi(e.what());
     }
     {
         std::lock_guard l(blocco_);
-        urlIa_ = conf_ ? conf_->urlModello : "";
+        urlIa_ = conf_ ? conf_->urlIa() : "";
+    }
+    // Cambiato motore o indirizzo: quello che si sapeva riguarda l'altra IA.
+    if (conf_ && conf_->nomeIa() + conf_->urlIa() != primaIa) {
+        ia_ = usaCluster() || !server_.attivo() ? Ia::Spenta : Ia::InAvvio;
+        motivoIa_.clear();
+        inAttesaDellIa_.clear();
     }
     sveglia_.notify_all();
     aggiornaElenco();
@@ -634,13 +641,22 @@ void FinestraPrincipale::aggiornaComandi() {
     interruttoreIa_->label(server_.attivo() ? "Ferma IA" : iaDaConfigurare() ? "Configura" : "Avvia IA");
     interruttoreIa_->tooltip(server_.attivo() ? "Spegne llama-server"
                                               : "Avvia llama-server con il modello scelto nelle Impostazioni");
-    // Se risponde già un llama-server avviato altrove non c'è nulla da accendere.
+    // Se risponde già un'IA avviata altrove non c'è nulla da accendere.
     server_.attivo() || ia_ != Ia::Pronta ? interruttoreIa_->activate() : interruttoreIa_->deactivate();
+    // clusterAI si accende dal suo gestore: qui si può solo spegnere un llama-server rimasto attivo.
+    !usaCluster() || server_.attivo() ? interruttoreIa_->show() : interruttoreIa_->hide();
     if (!inAttesaDellIa_.empty()) attivita_->copy_label("Aspetto che l'IA sia pronta, poi comincio.");
     else if (!lavoro_.attivo()) attivita_->copy_label("");
 
     std::string t;
-    switch (ia_) {
+    if (usaCluster()) {
+        const bool pronta = ia_ == Ia::Pronta && !portaContesa();
+        t = portaContesa()         ? "clusterAI non raggiungibile\nL'IA di LeggiBot occupa la stessa porta: premi Ferma IA"
+            : pronta               ? "clusterAI pronto\n" + conf_->urlCluster
+            : ia_ == Ia::InAvvio   ? "clusterAI in avvio\nCarica il modello, può servire qualche minuto"
+                                   : "clusterAI non risponde\nAvvia il server dal suo gestore: " + conf_->urlCluster;
+        spia_->imposta(pronta ? AB_ICON_CHECK : AB_ICON_WARNING, pronta ? tema::verde() : tema::ambra());
+    } else switch (ia_) {
         case Ia::Spenta:
             t = iaDaConfigurare() ? "IA locale da configurare\nScegli llama-server e il modello nelle Impostazioni"
                                   : "IA locale spenta";
@@ -652,7 +668,7 @@ void FinestraPrincipale::aggiornaComandi() {
             spia_->imposta(AB_ICON_DOWNLOAD, tema::ambra());
             break;
         case Ia::Pronta:
-            t = server_.attivo() ? "IA locale pronta" : "IA locale pronta\nAvviata fuori da questa finestra";
+            t = server_.attivo() ? "IA locale pronta" : "IA locale pronta\nAvviata fuori da questa finestra, per esempio da clusterAI";
             spia_->imposta(AB_ICON_CHECK, tema::verde());
             break;
         case Ia::Errore:
@@ -674,6 +690,11 @@ void FinestraPrincipale::scrivi(const std::string& riga) {
     registro_->show_insert_position();
 }
 
+bool FinestraPrincipale::usaCluster() const { return conf_ && conf_->usaCluster; }
+
+// Risponderebbe il llama-server avviato da qui al posto di clusterAI.
+bool FinestraPrincipale::portaContesa() const { return usaCluster() && server_.attivo() && stessaPorta(*conf_); }
+
 bool FinestraPrincipale::iaDaConfigurare() const {
     return !conf_ || conf_->programmaServer.empty() || conf_->fileModello.empty();
 }
@@ -691,6 +712,9 @@ void FinestraPrincipale::avviaIa() {
     motivoIa_.clear();
     iaFermata_ = false;
     try {
+        if (ia_ == Ia::InAvvio)
+            throw ErroreConfigurazione("la porta è già occupata da un'altra IA in avvio, forse clusterAI: "
+                                       "sceglila nelle Impostazioni oppure spegnila");
         const auto argomenti = llama::argomenti(*conf_);
         std::string comando = "Avvio: \"" + versoUtf8(conf_->programmaServer) + "\"";
         for (const auto& a : argomenti) comando += a.find(' ') == std::string::npos ? " " + a : " \"" + a + "\"";
@@ -777,10 +801,10 @@ void FinestraPrincipale::statoIa(int http) {
         ia_ = Ia::Pronta;
     } else if (http == 503) {
         ia_ = Ia::InAvvio;  // llama-server risponde 503 mentre carica il modello
-    } else if (ia_ == Ia::Pronta && server_.attivo() && lavoro_.attivo()) {
+    } else if (ia_ == Ia::Pronta && (server_.attivo() || usaCluster()) && lavoro_.attivo()) {
         // Sotto carico può non rispondere in tempo: finché il programma è vivo resta pronta.
     } else if (ia_ != Ia::Errore) {
-        ia_ = server_.attivo() ? Ia::InAvvio : Ia::Spenta;
+        ia_ = server_.attivo() && !usaCluster() ? Ia::InAvvio : Ia::Spenta;
     }
     if (ia_ != prima) aggiornaComandi();
     if (ia_ == Ia::Pronta && !inAttesaDellIa_.empty()) {
@@ -792,10 +816,16 @@ void FinestraPrincipale::statoIa(int http) {
 
 void FinestraPrincipale::chiedi(const std::vector<std::string>& opzioni, bool serveIa) {
     if (!conf_ || lavoro_.attivo()) return;
+    if (serveIa && usaCluster() && (portaContesa() || ia_ == Ia::Spenta || ia_ == Ia::Errore)) {
+        AB_Toast::notify(AB_Toast::WARNING, "clusterAI non raggiungibile",
+                         portaContesa() ? "L'IA di LeggiBot occupa la stessa porta: premi Ferma IA, poi avvia clusterAI."
+                                        : "Avvia il server dal gestore di clusterAI, poi riprova.", 12);
+        return;
+    }
     if (!serveIa || ia_ == Ia::Pronta) return esegui(opzioni);
     // I riassunti richiedono l'IA: la si accende e il comando parte appena è pronta.
     inAttesaDellIa_ = opzioni.empty() ? std::vector<std::string>{""} : opzioni;
-    if (!server_.attivo()) avviaIa();
+    if (!usaCluster() && !server_.attivo()) avviaIa();
     if (!inAttesaDellIa_.empty()) scrivi("Aspetto che l'IA sia pronta, poi comincio.");
     aggiornaComandi();
 }

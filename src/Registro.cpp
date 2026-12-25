@@ -16,7 +16,7 @@
 namespace leggibot::registro {
 
 namespace {
-std::string segreto_;
+std::vector<std::string> segreti_;
 bool avviato_ = false;
 Poco::Logger& logger() { return Poco::Logger::get("LeggiBot"); }
 }  // namespace
@@ -44,10 +44,12 @@ void chiudi() {
     Poco::Logger::shutdown();
 }
 
-void nascondi(const std::string& s) { segreto_ = s; }
+void nascondi(const std::vector<std::string>& s) { segreti_ = s; }
 
 std::string oscura(std::string m) {
-    return segreto_.empty() ? m : testo::sostituisci(std::move(m), segreto_, "***");
+    for (const auto& s : segreti_)
+        if (!s.empty()) m = testo::sostituisci(std::move(m), s, "***");
+    return m;
 }
 
 void info(const std::string& m) { logger().information(oscura(m)); }

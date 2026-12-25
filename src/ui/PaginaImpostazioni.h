@@ -1,4 +1,4 @@
-// Pagina per scegliere canale, llama-server e modello.
+// Pagina per scegliere canale e motore dell'IA.
 #pragma once
 #include <FL/Fl_Box.H>
 #include <FL/Fl_Choice.H>
@@ -37,11 +37,11 @@ private:
     std::vector<Fl_Box*> secondari_;
     std::vector<std::string> caricati_;
     bool leggibile_ = true;  // falso se config.json contiene errori
-    Fl_Box* token_;
+    Fl_Box *token_, *chiave_;
     void mostraMotore();  // solo i campi del motore scelto
     Fl_Choice* motore_;
-    std::vector<Fl_Group*> schedeLocali_, schedeRemote_;
-    Fl_Input *canale_, *server_, *modello_, *urlRemoto_, *modelloRemoto_;
+    std::vector<Fl_Group*> schedeLocali_, schedeCluster_;
+    Fl_Input *canale_, *server_, *modello_, *urlCluster_, *modelloCluster_;
     Fl_Int_Input *contesto_, *attesa_;
 };
 

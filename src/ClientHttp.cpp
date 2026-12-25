@@ -124,6 +124,8 @@ RispostaHttp ClientHttpPoco::esegui(const RichiestaHttp& r) {
         HTTPRequest q(r.metodo, uri.getPathEtc().empty() ? "/" : uri.getPathEtc(), HTTPMessage::HTTP_1_1);
         q.set("User-Agent", "LeggiBot/1.0");
         q.set("Accept", "*/*");
+        // I reindirizzamenti non vengono seguiti: la chiave arriva solo all'indirizzo scelto.
+        if (!r.chiave.empty()) q.set("Authorization", "Bearer " + r.chiave);
         if (!r.corpo.empty() || r.metodo == "POST" || r.metodo == "PUT") {
             q.setContentType("application/json");
             q.setContentLength64(static_cast<Poco::Int64>(r.corpo.size()));

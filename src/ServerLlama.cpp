@@ -50,7 +50,7 @@ std::string spiega(const std::string& riga) {
     if (ha("unknown model architecture"))
         return "questa versione di llama.cpp non conosce il modello: aggiorna llama.cpp";
     if (ha("couldn't bind") || ha("address already in use"))
-        return "la porta è già occupata: forse llama-server è già acceso";
+        return "la porta è già occupata: forse un altro llama-server o clusterAI è già acceso";
     if (ha("failed to allocate") || ha("unable to allocate") || ha("out of memory") || ha("bad_alloc"))
         return "la memoria non basta: usa un modello più piccolo o riduci il contesto";
     return {};

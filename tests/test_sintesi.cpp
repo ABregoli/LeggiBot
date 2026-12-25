@@ -234,3 +234,66 @@ TEST_CASE("llama-server: blocchi adattati al contesto e server spento") {
     h.risposta = [](const RichiestaHttp&) -> RispostaHttp { throw ErroreTemporaneo("spento"); };
     CHECK_FALSE(ia.disponibile());
 }
+
+TEST_CASE("clusterAI: modello e contesto dal server, chiave solo alle API, mai a llama-server") {
+    HttpFinto h;
+    Configurazione c;
+    c.usaCluster = true;
+    c.urlCluster = "http://127.0.0.1:9000";
+    PoliticaTentativi p;
+    p.massimo = 1;
+    int stato = 200;
+    std::string modelli = R"({"data":[{"id":"gemma","meta":{"n_ctx":4096}}]})";
+    h.risposta = [&](const RichiestaHttp& r) -> RispostaHttp {
+        if (testo::contiene(r.url, "/health")) return {200, "{}", {}};
+        if (testo::contiene(r.url, "/v1/models")) return {stato, modelli, {}};
+        return eFinale(r) ? risposta(finale("Cambia")) : risposta("Riassunto.");
+    };
+    Memoria m;
+    const auto nuova = [&] { return SintetizzatoreLlama(h, c, p, [](std::chrono::seconds) {}, "segreta"); };
+
+    auto ia = nuova();
+    REQUIRE(ia.disponibile());
+    // 4096 token bastano per 5240 caratteri: il testo si divide anche se config.json ne ammette 12000.
+    const auto s = ia.riassumi(atto("26G00001", "2026-12-18", std::string(9000, 'a')), m);
+    CHECK(s.modello == "gemma");
+    CHECK(h.richieste.size() > 4);
+    for (const auto& r : h.richieste) {
+        CHECK(r.url.rfind("http://127.0.0.1:9000/", 0) == 0);
+        CHECK(r.chiave == (testo::contiene(r.url, "/health") ? "" : "segreta"));
+        CHECK_FALSE(testo::contiene(r.corpo, "segreta"));
+        if (r.metodo == "POST") CHECK(testo::contiene(r.corpo, R"("model":"gemma")"));
+    }
+
+    stato = 401;
+    CHECK_FALSE(nuova().disponibile());
+    stato = 200;
+    modelli = R"({"data":[]})";
+    CHECK_FALSE(nuova().disponibile());
+
+    h.richieste.clear();
+    c.usaCluster = false;
+    nuova().disponibile();
+    for (const auto& r : h.richieste) CHECK(r.chiave.empty());
+}
+
+TEST_CASE("clusterAI: chiave rifiutata durante il lavoro è un errore temporaneo") {
+    Prova p;
+    p.conf.usaCluster = true;
+    p.http.risposta = [](const RichiestaHttp&) { return RispostaHttp{401, R"({"error":{"code":401}})", {}}; };
+    CHECK_THROWS_AS(p.riassumi(atto("26G00001", "2026-12-18")), ErroreTemporaneo);
+}
+
+TEST_CASE("testo oltre il contesto: si riprova con parti più piccole") {
+    Prova p;
+    p.http.risposta = [](const RichiestaHttp& r) -> RispostaHttp {
+        if (r.corpo.size() > 9000)
+            return {400, R"({"error":{"code":400,"message":"troppo lungo","type":"exceed_context_size_error"}})", {}};
+        return eFinale(r) ? risposta(finale("Cambia")) : risposta("Riassunto.");
+    };
+    CHECK(p.riassumi(atto("26G00001", "2026-12-18", std::string(11000, 'a'))).cosaCambia.size() == 1);
+    p.http.risposta = [](const RichiestaHttp&) {
+        return RispostaHttp{400, R"({"error":{"type":"exceed_context_size_error"}})", {}};
+    };
+    CHECK_THROWS_AS(p.riassumi(atto("26G00002", "2026-12-18")), ErroreDati);  // finisce, non gira all'infinito
+}

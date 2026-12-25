@@ -1,5 +1,7 @@
 #include "Configurazione.h"
 
+#include <Poco/URI.h>
+
 #include <algorithm>
 #include <cstdlib>
 #include <fstream>
@@ -50,7 +52,44 @@ json::Oggetto::Ptr apri(const std::filesystem::path& file) {
     }
 }
 
+bool suQuestoPc(const std::string& host) {
+    return host == "localhost" || host == "::1" || host.rfind("127.", 0) == 0;
+}
+
 }  // namespace
+
+std::string indirizzoCluster(std::string url) {
+    url = testo::ripulisci(url);
+    const auto togliBarre = [&] {
+        while (!url.empty() && url.back() == '/') url.pop_back();
+    };
+    togliBarre();
+    if (url.size() > 3 && url.compare(url.size() - 3, 3, "/v1") == 0) url.erase(url.size() - 3);
+    togliBarre();
+    try {
+        const Poco::URI u(url);
+        // Niente credenziali o parametri: la chiave va solo nella variabile d'ambiente.
+        if ((u.getScheme() == "http" || u.getScheme() == "https") && !u.getHost().empty() && u.getUserInfo().empty() &&
+            u.getRawQuery().empty() && u.getFragment().empty())
+            return url;
+    } catch (const std::exception&) {
+    }
+    throw ErroreConfigurazione("l'indirizzo di clusterAI deve essere come http://127.0.0.1:8080");
+}
+
+bool viaggiaInChiaro(const std::string& url) {
+    const Poco::URI u(url);
+    return u.getScheme() == "http" && !suQuestoPc(u.getHost());
+}
+
+bool stessaPorta(const Configurazione& c) {
+    try {
+        const Poco::URI cluster(c.urlCluster), locale(c.urlModello);
+        return suQuestoPc(cluster.getHost()) && cluster.getPort() == locale.getPort();
+    } catch (const std::exception&) {
+        return false;  // "url" scritto male in config.json: l'errore esce avviando llama-server
+    }
+}
 
 Configurazione leggiConfigurazione(const std::filesystem::path& file) {
     const auto o = apri(file);
@@ -78,17 +117,17 @@ Configurazione leggiConfigurazione(const std::filesystem::path& file) {
     if (const auto m = o->getObject("modello")) {
         std::string motore = "locale";
         testoSePresente(m, "motore", motore);
-        if (motore != "locale" && motore != "remoto")
-            throw ErroreConfigurazione("config.json: \"motore\" può essere \"locale\" o \"remoto\"");
-        c.iaRemota = motore == "remoto";
-        if (const auto r = m->getObject("remoto")) {
+        if (motore != "locale" && motore != "clusterai")
+            throw ErroreConfigurazione("config.json: \"motore\" può essere \"locale\" o \"clusterai\"");
+        c.usaCluster = motore == "clusterai";
+        if (const auto r = m->getObject("clusterai")) {
             if (r->has("chiave") || r->has("api_key") || r->has("token"))
-                throw ErroreConfigurazione("togli la chiave dell'IA da config.json: va solo in una variabile d'ambiente");
-            testoSePresente(r, "url", c.urlRemoto);
-            testoSePresente(r, "nome", c.modelloRemoto);
+                throw ErroreConfigurazione("togli la chiave di clusterAI da config.json: va solo nella variabile LEGGIBOT_CHIAVE_IA");
+            testoSePresente(r, "url", c.urlCluster);
+            testoSePresente(r, "nome", c.modelloCluster);
         }
     }
-    while (!c.urlRemoto.empty() && c.urlRemoto.back() == '/') c.urlRemoto.pop_back();
+    c.urlCluster = indirizzoCluster(c.urlCluster);
     while (!c.urlModello.empty() && c.urlModello.back() == '/') c.urlModello.pop_back();
 
     if (const auto g = o->getObject("giorni")) {
@@ -128,12 +167,12 @@ void salvaImpostazioni(const std::filesystem::path& file, const Impostazioni& i)
                                : json::Oggetto::Ptr(new json::Oggetto(Poco::JSON_PRESERVE_KEY_ORDER));
     auto m = o->getObject("modello");
     if (!m) m = new json::Oggetto(Poco::JSON_PRESERVE_KEY_ORDER);
-    m->set("motore", i.iaRemota ? "remoto" : "locale");
-    auto r = m->getObject("remoto");
+    m->set("motore", i.usaCluster ? "clusterai" : "locale");
+    auto r = m->getObject("clusterai");
     if (!r) r = new json::Oggetto(Poco::JSON_PRESERVE_KEY_ORDER);
-    r->set("url", i.urlRemoto);
-    r->set("nome", i.modelloRemoto);
-    m->set("remoto", r);
+    r->set("url", i.urlCluster);
+    r->set("nome", i.modelloCluster);
+    m->set("clusterai", r);
     m->set("server", i.programmaServer);
     m->set("file", i.fileModello);
     m->set("contesto", i.contestoServer);

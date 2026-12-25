@@ -98,7 +98,7 @@ bool Motore::preparaSintesi(const Atto& a, Resoconto& r) {
     registro::avviso(a.codice + ": troppi tentativi, pubblico titolo e link senza sintesi");
     Sintesi vuota;
     vuota.tema = "altro";
-    vuota.modello = conf_.modello;
+    vuota.modello = conf_.modelloIa();
     vuota.disponibile = false;
     archivio_.salvaSintesi(a.codice, vuota);
     return true;

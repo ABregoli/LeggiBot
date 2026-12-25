@@ -23,6 +23,7 @@ constexpr const char* VERSIONE_ISTRUZIONI = "1";
 constexpr const char* APERTURA = "<<<TESTO_ATTO";
 constexpr const char* CHIUSURA = "TESTO_ATTO>>>";
 constexpr std::size_t RIGA_MASSIMA = 300;
+constexpr std::size_t BLOCCO_MINIMO = 2000;
 
 const std::string REGOLE =
     "Sei un redattore che spiega le leggi italiane ai cittadini in italiano semplice.\n"
@@ -101,6 +102,21 @@ std::string conPredefinito(const std::string& t) {
     return r.empty() ? "non indicato" : r;
 }
 
+// Il testo non entra nel contesto del modello: si riprova con parti più piccole.
+struct TestoTroppoLungo : ErroreDati {
+    using ErroreDati::ErroreDati;
+};
+
+std::string chiaveRifiutata(const std::string& chiave) {
+    return chiave.empty() ? "clusterAI chiede una chiave: salvala nella variabile d'ambiente LEGGIBOT_CHIAVE_IA"
+                          : "clusterAI rifiuta la chiave: controlla la variabile d'ambiente LEGGIBOT_CHIAVE_IA";
+}
+
+[[noreturn]] void rifiuta(const std::string& motivo) {
+    if (testo::contiene(motivo, "exceed_context_size")) throw TestoTroppoLungo("il testo supera il contesto del modello");
+    throw ErroreDati("IA: " + testo::accorcia(testo::compatta(motivo), 200));
+}
+
 struct Risposta {
     std::string testo, motivoFine;
 };
@@ -114,22 +130,22 @@ Risposta daiPezzi(const std::string& corpo) {
         if (riga.rfind("data:", 0) != 0 || testo::contiene(riga, "[DONE]")) continue;
         const auto o = json::oggetto(riga.substr(5));
         if (const auto e = o->getObject("error"))
-            throw ErroreDati("llama-server: " + testo::accorcia(testo::compatta(json::stringa(e, "message")), 200));
+            rifiuta(json::stringa(e, "message") + " " + json::stringa(e, "type"));
         const auto scelte = o->getArray("choices");
         const auto prima = scelte && scelte->size() > 0 ? scelte->getObject(0) : nullptr;
         if (!prima) continue;
         r.testo += json::stringa(prima->getObject("delta"), "content");
         if (const auto m = json::stringa(prima, "finish_reason"); !m.empty()) r.motivoFine = m;
     }
-    if (r.motivoFine.empty()) throw ErroreTemporaneo("llama-server: risposta interrotta");
+    if (r.motivoFine.empty()) throw ErroreTemporaneo("IA: risposta interrotta");
     return r;
 }
 
 Risposta intera(const std::string& corpo) {
     const auto scelte = json::oggetto(corpo)->getArray("choices");
-    if (!scelte || scelte->size() == 0) throw ErroreDati("llama-server: risposta vuota");
+    if (!scelte || scelte->size() == 0) throw ErroreDati("IA: risposta vuota");
     const auto prima = scelte->getObject(0);
-    if (!prima) throw ErroreDati("llama-server: risposta non valida");
+    if (!prima) throw ErroreDati("IA: risposta non valida");
     return {json::stringa(prima->getObject("message"), "content"), json::stringa(prima, "finish_reason")};
 }
 
@@ -148,45 +164,71 @@ std::string decretoConvertito(const std::string& titolo) {
 }
 
 SintetizzatoreLlama::SintetizzatoreLlama(IClientHttp& http, const Configurazione& c, PoliticaTentativi tentativi,
-                                         Pausa pausa)
+                                         Pausa pausa, std::string chiave)
     : http_(http),
       conf_(c),
+      chiave_(c.usaCluster ? std::move(chiave) : std::string()),
+      modello_(c.modelloIa()),
       tentativi_(tentativi),
       pausa_(std::move(pausa)),
       blocco_(static_cast<std::size_t>(c.caratteriPerBlocco)) {}
 
+RichiestaHttp SintetizzatoreLlama::richiesta(const std::string& percorso, bool conChiave) const {
+    RichiestaHttp r;
+    r.url = conf_.urlIa() + percorso;
+    r.attesa = std::chrono::seconds(10);
+    if (conChiave) r.chiave = chiave_;
+    return r;
+}
+
+int SintetizzatoreLlama::contesto() {
+    if (!conf_.usaCluster) {
+        const auto p = http_.esegui(richiesta("/props", false));
+        if (p.stato != 200) return 0;
+        return json::intero(json::oggetto(p.corpo)->getObject("default_generation_settings"), "n_ctx", 0);
+    }
+    const auto p = http_.esegui(richiesta("/v1/models", true));
+    if (p.stato == 401 || p.stato == 403) throw ErroreConfigurazione(chiaveRifiutata(chiave_));
+    if (p.stato != 200) return 0;
+    const auto elenco = json::oggetto(p.corpo)->getArray("data");
+    const auto primo = elenco && elenco->size() > 0 ? elenco->getObject(0) : nullptr;
+    if (!primo) throw ErroreConfigurazione("clusterAI non ha un modello caricato: caricalo dal suo gestore");
+    if (modello_.empty()) modello_ = json::stringa(primo, "id");
+    return json::intero(primo->getObject("meta"), "n_ctx", 0);
+}
+
 bool SintetizzatoreLlama::disponibile() {
     try {
-        RichiestaHttp r;
-        r.url = conf_.urlModello + "/health";
-        r.attesa = std::chrono::seconds(10);
         // 503 = modello in caricamento: i tentativi con attesa crescente gli danno tempo.
-        if (eseguiConTentativi(http_, r, tentativi_, pausa_).stato != 200) return false;
+        if (eseguiConTentativi(http_, richiesta("/health", false), tentativi_, pausa_).stato != 200) {
+            registro::avviso(conf_.nomeIa() + " non disponibile su " + conf_.urlIa());
+            return false;
+        }
     } catch (const ErroreTemporaneo& e) {
-        registro::avviso(std::string("llama-server non disponibile: ") + e.what());
+        registro::avviso(conf_.nomeIa() + " non disponibile: " + e.what());
         return false;
     }
+    if (conf_.usaCluster && viaggiaInChiaro(conf_.urlIa()))
+        registro::avviso("clusterAI è su un altro computer e il collegamento non è cifrato: usalo solo in una rete fidata");
     try {
-        RichiestaHttp r;
-        r.url = conf_.urlModello + "/props";
-        r.attesa = std::chrono::seconds(10);
-        const auto p = http_.esegui(r);
-        if (p.stato == 200) {
-            const int contesto = json::intero(json::oggetto(p.corpo)->getObject("default_generation_settings"), "n_ctx", 0);
-            // Circa 2,5 byte per token in italiano giuridico; 2000 token restano per istruzioni e risposta.
-            if (contesto > 0) {
-                if (contesto < 3000) {
-                    registro::errore("il contesto di llama-server è troppo piccolo: avvialo con -c 8192 o più");
-                    return false;
-                }
-                const auto limite = static_cast<std::size_t>(contesto - 2000) * 5 / 2;
-                if (limite < blocco_) {
-                    registro::avviso("blocchi ridotti a " + std::to_string(limite) +
-                                     " caratteri per il contesto del modello");
-                    blocco_ = limite;
-                }
+        const int token = contesto();
+        // Circa 2,5 byte per token in italiano giuridico; 2000 token restano per istruzioni e risposta.
+        if (token > 0) {
+            if (token < 3000) {
+                registro::errore("il contesto di " + conf_.nomeIa() + " è troppo piccolo (" + std::to_string(token) +
+                                 " token): portalo ad almeno 8192" +
+                                 (conf_.usaCluster ? " nel gestore di clusterAI" : ", con l'opzione -c 8192"));
+                return false;
+            }
+            const auto limite = static_cast<std::size_t>(token - 2000) * 5 / 2;
+            if (limite < blocco_) {
+                registro::avviso("blocchi ridotti a " + std::to_string(limite) + " caratteri per il contesto del modello");
+                blocco_ = limite;
             }
         }
+    } catch (const ErroreConfigurazione& e) {
+        registro::errore(e.what());
+        return false;
     } catch (const std::exception&) {
         // Informazione facoltativa: senza, vale il valore di config.json.
     }
@@ -205,7 +247,7 @@ std::string SintetizzatoreLlama::chiedi(const std::string& istruzioni, const std
     messaggi->add(utente);
 
     Oggetto::Ptr q = new Oggetto;
-    q->set("model", conf_.modello);
+    q->set("model", modello_);
     q->set("messages", messaggi);
     q->set("temperature", temperatura);
     q->set("max_tokens", massimoToken);
@@ -226,9 +268,8 @@ std::string SintetizzatoreLlama::chiedi(const std::string& istruzioni, const std
         q->set("response_format", formato);
     }
 
-    RichiestaHttp r;
+    auto r = richiesta("/v1/chat/completions", true);
     r.metodo = "POST";
-    r.url = conf_.urlModello + "/v1/chat/completions";
     r.corpo = json::scrivi(q);
     r.attesa = std::chrono::seconds(conf_.attesaModelloSecondi);
     r.suRiga = [this](const std::string& riga) { evento(riga); };
@@ -240,9 +281,10 @@ std::string SintetizzatoreLlama::chiedi(const std::string& istruzioni, const std
     auto politica = tentativi_;
     politica.massimo = std::min(politica.massimo, 2);  // ogni tentativo può durare minuti
     const auto risposta = eseguiConTentativi(http_, r, politica, pausa_);
-    if (risposta.stato != 200)
-        throw ErroreDati("llama-server: risposta HTTP " + std::to_string(risposta.stato) + " " +
-                         testo::accorcia(testo::compatta(risposta.corpo), 200));
+    // Temporaneo: l'atto non ha colpa e non deve consumare tentativi.
+    if (conf_.usaCluster && (risposta.stato == 401 || risposta.stato == 403))
+        throw ErroreTemporaneo(chiaveRifiutata(chiave_));
+    if (risposta.stato != 200) rifiuta("risposta HTTP " + std::to_string(risposta.stato) + " " + risposta.corpo);
 
     const bool aPezzi = !risposta.corpo.empty() && risposta.corpo.front() != '{';
     const auto esito = aPezzi ? daiPezzi(risposta.corpo) : intera(risposta.corpo);
@@ -259,7 +301,7 @@ void SintetizzatoreLlama::evento(const std::string& riga) {
     if (riga.rfind("data:", 0) != 0) {
         // I segnali periodici arrivano anche se il calcolo è fermo: non contano come notizie.
         if (ora - ultimaNotizia_ > std::chrono::seconds(conf_.attesaModelloSecondi))
-            throw ErroreTemporaneo("llama-server non dà notizie da troppo tempo");
+            throw ErroreTemporaneo("l'IA non dà notizie da troppo tempo");
         return;
     }
     ultimaNotizia_ = ora;
@@ -325,7 +367,7 @@ std::string SintetizzatoreLlama::riduci(const Atto& a, IMemoriaBlocchi& memoria)
             misura_.passo(i);
             stato_.parte = static_cast<int>(i) + 1;
             const auto impronta =
-                testo::sha1(std::string(VERSIONE_ISTRUZIONI) + "|" + conf_.modello + "|" + blocchi[i]);
+                testo::sha1(std::string(VERSIONE_ISTRUZIONI) + "|" + modello_ + "|" + blocchi[i]);
             auto r = memoria.leggiBlocco(a.codice, impronta);
             if (!r) {
                 registro::info(a.codice + ": riassumo la parte " + std::to_string(i + 1) + " di " +
@@ -366,15 +408,13 @@ Sintesi SintetizzatoreLlama::interpreta(const std::string& risposta) const {
             const auto r = testo::accorcia(controllaRiga(l->get(static_cast<unsigned>(i)).toString()), 150);
             if (!r.empty() && testo::minuscolo(r).rfind("non indicat", 0) != 0) s.attiModificati.push_back(r);
         }
-    s.modello = conf_.modello;
+    s.modello = modello_;
     return s;
 }
 
 Sintesi SintetizzatoreLlama::riassumi(const Atto& a, IMemoriaBlocchi& memoria) {
     stato_ = {};
     stato_.atto = messaggi::intestazioneAtto(a);
-    const auto testoRidotto = riduci(a, memoria);
-    stato_.parte = 0;
 
     std::string temi;
     for (const auto& t : conf_.temi) temi += (temi.empty() ? "" : ", ") + t;
@@ -390,8 +430,16 @@ Sintesi SintetizzatoreLlama::riassumi(const Atto& a, IMemoriaBlocchi& memoria) {
     Sintesi s;
     for (int prova = 1;; ++prova) {
         try {
-            s = interpreta(chiedi(istruzioni, scheda(a) + delimita(testoRidotto), true, 1000, prova == 1 ? 0.1 : 0.4));
+            stato_.parti = 0;
+            const auto ridotto = riduci(a, memoria);  // le parti già riassunte non si rifanno
+            stato_.parte = 0;
+            s = interpreta(chiedi(istruzioni, scheda(a) + delimita(ridotto), true, 1000, prova == 1 ? 0.1 : 0.4));
             break;
+        } catch (const TestoTroppoLungo& e) {
+            if (blocco_ <= BLOCCO_MINIMO) throw;
+            blocco_ = std::max(BLOCCO_MINIMO, blocco_ / 2);
+            --prova;
+            registro::avviso(a.codice + ": " + e.what() + ", uso parti da " + std::to_string(blocco_) + " caratteri");
         } catch (const ErroreDati& e) {
             if (prova >= 2) throw;
             registro::avviso(a.codice + ": " + e.what() + ", riprovo");

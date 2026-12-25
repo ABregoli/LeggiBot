@@ -64,7 +64,8 @@ TEST_CASE("telegram: distingue token, canale e messaggio errati") {
 }
 
 TEST_CASE("sicurezza: il token non finisce mai nei messaggi") {
-    registro::nascondi(TOKEN);
+    registro::nascondi({TOKEN, "chiave-segreta"});
+    CHECK(registro::oscura("Bearer chiave-segreta") == "Bearer ***");
     CHECK(registro::oscura("GET /bot" + TOKEN + "/getMe") == "GET /bot***/getMe");
     // Porta 1 chiusa: l'errore reale di rete non deve contenere il percorso con il token.
     ClientHttpPoco http;
@@ -77,7 +78,7 @@ TEST_CASE("sicurezza: il token non finisce mai nei messaggi") {
     } catch (const ErroreTemporaneo& e) {
         CHECK_FALSE(testo::contiene(e.what(), TOKEN));
     }
-    registro::nascondi("");
+    registro::nascondi({});
     CHECK(tokenValido(TOKEN));
     CHECK_FALSE(tokenValido("abc:def"));
     CHECK_FALSE(tokenValido(TOKEN + "/x"));
@@ -91,6 +92,8 @@ TEST_CASE("token: vale il primo valido, senza spazi né virgolette") {
     CHECK(scegliToken({" \"" + TOKEN + "\" \n"}) == TOKEN);
     CHECK_FALSE(tokenValido(scegliToken({"", "sbagliato"})));    // resta riconoscibile come errore
     CHECK(scegliToken({"", "sbagliato"}) == "sbagliato");
+    CHECK(scegliChiave({"", " 'abc' "}) == "abc");
+    CHECK(scegliChiave({"con spazio", "a\r\nX: y"}).empty());  // romperebbero l'intestazione HTTP
 }
 
 // Richiede Internet: si attiva con LEGGIBOT_TEST_RETE=1.

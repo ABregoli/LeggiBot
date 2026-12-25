@@ -1,5 +1,6 @@
 #include "Token.h"
 
+#include <algorithm>
 #include <cstdlib>
 
 #include "Testo.h"
@@ -13,42 +14,59 @@ namespace leggibot {
 namespace {
 
 #ifdef _WIN32
-std::string dalRegistro(HKEY radice, const wchar_t* chiave) {
+std::string dalRegistro(HKEY radice, const wchar_t* chiave, const std::string& nome) {
     wchar_t valore[1024] = {};
     DWORD dimensione = sizeof valore;
-    if (RegGetValueW(radice, chiave, L"LEGGIBOT_TOKEN", RRF_RT_REG_SZ, nullptr, valore, &dimensione) != ERROR_SUCCESS)
+    const std::wstring largo(nome.begin(), nome.end());  // i nomi delle variabili sono ASCII
+    if (RegGetValueW(radice, chiave, largo.c_str(), RRF_RT_REG_SZ, nullptr, valore, &dimensione) != ERROR_SUCCESS)
         return {};
     std::string r;
-    // Un token è solo ASCII: un carattere diverso diventa "?" e lo rende non valido.
+    // Token e chiavi sono solo ASCII: un carattere diverso diventa "?" e li rende non validi.
     for (const wchar_t* c = valore; *c; ++c) r += *c < 128 ? static_cast<char>(*c) : '?';
     return r;
 }
 #endif
 
-}  // namespace
-
-std::string leggiToken() {
+std::vector<std::string> cerca(const std::string& nome) {
     std::vector<std::string> candidati;
 #ifdef _WIN32
     char* v = nullptr;
     std::size_t n = 0;
-    if (_dupenv_s(&v, &n, "LEGGIBOT_TOKEN") == 0 && v) candidati.emplace_back(v);
+    if (_dupenv_s(&v, &n, nome.c_str()) == 0 && v) candidati.emplace_back(v);
     std::free(v);
-    candidati.push_back(dalRegistro(HKEY_CURRENT_USER, L"Environment"));
+    candidati.push_back(dalRegistro(HKEY_CURRENT_USER, L"Environment", nome));
     candidati.push_back(
-        dalRegistro(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment"));
+        dalRegistro(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment", nome));
 #else
-    if (const char* v = std::getenv("LEGGIBOT_TOKEN")) candidati.emplace_back(v);
+    if (const char* v = std::getenv(nome.c_str())) candidati.emplace_back(v);
 #endif
-    return scegliToken(candidati);
+    return candidati;
+}
+
+std::string pulito(const std::string& valore) {
+    auto t = testo::ripulisci(valore);
+    if (t.size() >= 2 && t.front() == t.back() && (t.front() == '"' || t.front() == '\''))
+        t = testo::ripulisci(t.substr(1, t.size() - 2));
+    return t;
+}
+
+}  // namespace
+
+std::string leggiToken() { return scegliToken(cerca("LEGGIBOT_TOKEN")); }
+std::string leggiChiaveIa() { return scegliChiave(cerca("LEGGIBOT_CHIAVE_IA")); }
+
+std::string scegliChiave(const std::vector<std::string>& candidati) {
+    for (const auto& c : candidati) {
+        const auto t = pulito(c);
+        if (!t.empty() && std::all_of(t.begin(), t.end(), [](char x) { return x > ' ' && x < 127; })) return t;
+    }
+    return {};
 }
 
 std::string scegliToken(const std::vector<std::string>& candidati) {
     std::string primo;
     for (const auto& c : candidati) {
-        auto t = testo::ripulisci(c);
-        if (t.size() >= 2 && t.front() == t.back() && (t.front() == '"' || t.front() == '\''))
-            t = testo::ripulisci(t.substr(1, t.size() - 2));
+        const auto t = pulito(c);
         if (tokenValido(t)) return t;
         if (primo.empty()) primo = t;
     }

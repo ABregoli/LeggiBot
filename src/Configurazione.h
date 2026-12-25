@@ -10,9 +10,10 @@ struct Configurazione {
     std::string canale;  // es. "@mio_canale"
     std::vector<std::string> temi{"fisco", "casa", "lavoro", "pensioni", "famiglia", "salute", "altro"};
 
-    // Dove gira l'IA: llama-server su questo PC, oppure un servizio raggiunto in rete.
-    bool iaRemota = false;
-    std::string urlRemoto, modelloRemoto;
+    // Chi fa girare l'IA: il llama-server avviato da LeggiBot, oppure clusterAI con le sue API.
+    bool usaCluster = false;
+    std::string urlCluster = "http://127.0.0.1:8080";  // senza /v1
+    std::string modelloCluster;                        // vuoto: quello caricato in clusterAI
 
     std::string urlModello = "http://127.0.0.1:8080";
     std::string modello = "locale";
@@ -34,17 +35,29 @@ struct Configurazione {
 
     std::filesystem::path database;
     std::filesystem::path log;
+
+    // Quelli del motore scelto.
+    const std::string& urlIa() const { return usaCluster ? urlCluster : urlModello; }
+    const std::string& modelloIa() const { return usaCluster ? modelloCluster : modello; }
+    std::string nomeIa() const { return usaCluster ? "clusterAI" : "llama-server"; }
 };
 
 // I percorsi relativi partono dalla cartella di config.json.
 // Lancia ErroreConfigurazione con un messaggio leggibile.
 Configurazione leggiConfigurazione(const std::filesystem::path& file);
 
+// Toglie "/" e "/v1" finali. Lancia ErroreConfigurazione se non è un indirizzo http o https utilizzabile.
+std::string indirizzoCluster(std::string url);
+// Vero se testi e chiave viaggerebbero in rete senza cifratura: http verso un altro computer.
+bool viaggiaInChiaro(const std::string& url);
+// Vero se clusterAI e il llama-server di LeggiBot sono sulla stessa porta di questo PC.
+bool stessaPorta(const Configurazione& c);
+
 // I campi che si cambiano dalla finestra delle impostazioni.
 struct Impostazioni {
     std::string canale;
-    bool iaRemota = false;
-    std::string urlRemoto, modelloRemoto;
+    bool usaCluster = false;
+    std::string urlCluster, modelloCluster;
     std::string programmaServer, fileModello;
     int contestoServer = 8192;
     int attesaModelloSecondi = 900;

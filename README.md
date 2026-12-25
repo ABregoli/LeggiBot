@@ -36,6 +36,18 @@ llama-server.exe -m C:\modelli\modello.gguf -c 16384 --host 127.0.0.1 --port 808
 
 Il contesto (`-c`) dovrebbe essere almeno 8192. Se il modello ne ha meno, LeggiBot usa blocchi di testo più piccoli.
 
+### In alternativa: clusterAI
+
+LeggiBot può usare le API di clusterAI al posto di `llama-server`.
+
+1. Nel gestore di clusterAI avvia il server, con un contesto di almeno 8192 token. Con meno i testi vengono divisi in parti più piccole; sotto i 3000 LeggiBot si ferma.
+2. Nelle **Impostazioni** di LeggiBot scegli **clusterAI** come motore e scrivi il suo indirizzo. In `config.json` è `"motore": "clusterai"`.
+3. Se clusterAI è su un altro computer, copia la chiave dal suo gestore e salvala nella variabile d'ambiente `LEGGIBOT_CHIAVE_IA`, come per il token. Non va mai in `config.json`.
+
+- clusterAI si accende e si spegne dal suo gestore, non da LeggiBot.
+- clusterAI e il `llama-server` di LeggiBot usano entrambi la porta 8080: tieni acceso solo uno dei due, oppure cambia la porta di clusterAI.
+- Verso un altro computer il collegamento `http` non è cifrato: usalo solo in una rete fidata. LeggiBot lo ricorda nel registro.
+
 ### 3. Controllo
 
 ```
@@ -43,7 +55,7 @@ LeggiBot.exe --verifica
 LeggiBot.exe --prova
 ```
 
-Il primo comando controlla Normattiva, llama-server e Telegram. Il secondo fa tutto, ma stampa i messaggi a schermo senza inviarli.
+Il primo comando controlla Normattiva, IA e Telegram. Il secondo fa tutto, ma stampa i messaggi a schermo senza inviarli.
 
 ## Interfaccia grafica
 
@@ -51,7 +63,7 @@ Il primo comando controlla Normattiva, llama-server e Telegram. Il secondo fa tu
 
 Ha l'aspetto di Windows 11 e segue il tema chiaro o scuro scelto in Windows. A sinistra ci sono tre pagine: **Leggi** (elenco, riassunto e comandi), **Registro** e **Impostazioni**. Gli avvisi compaiono in basso a destra.
 
-- **Impostazioni:** canale, `llama-server.exe`, modello, contesto e attesa. Il token resta nella variabile d'ambiente.
+- **Impostazioni:** canale, motore dell'IA (`llama-server` con modello e contesto, oppure clusterAI con il suo indirizzo) e attesa. Token e chiave restano nelle variabili d'ambiente.
 - **Avvia IA / Ferma IA:** accende e spegne `llama-server`. Se non parte, il motivo compare in alto e nel registro. Chiudendo la finestra si spegne anche l'IA avviata da lì.
 - **Prova senza inviare** e **Invia su Telegram:** se l'IA è spenta la accendono e cominciano quando è pronta. L'invio chiede sempre conferma.
 - **Avanzamento:** mentre l'IA riassume si vedono legge e parte in corso, percentuale di testo letto, token letti e scritti, velocità e tempo. Il tempo rimanente è una stima e compare dopo il primo riassunto parziale.
@@ -101,6 +113,9 @@ Anche `llama-server` deve essere attivo: puoi metterne un collegamento nella car
 |---|---|---|
 | `canale` | Canale Telegram | |
 | `temi` | Temi tra cui scegliere; "altro" c'è sempre | 7 temi |
+| `modello.motore` | `locale` (llama-server) oppure `clusterai` | `locale` |
+| `modello.clusterai.url` | Indirizzo di clusterAI, con o senza `/v1` | `http://127.0.0.1:8080` |
+| `modello.clusterai.nome` | Nome del modello; vuoto usa quello caricato | |
 | `modello.url` | Indirizzo di llama-server | `http://127.0.0.1:8080` |
 | `modello.nome` | Nome del modello | `locale` |
 | `modello.caratteri_per_blocco` | Lunghezza massima di ogni parte da riassumere | 12000 |
@@ -121,7 +136,7 @@ Nei percorsi usa `/` oppure `\\`.
 - **Più di 10 arretrati:** parte solo il riepilogo con titoli e link, senza sintesi singole.
 - **"Da verificare":** compare quando un importo, una data, una percentuale o un altro numero della sintesi non si trova nel testo originale. Non garantisce che il resto sia corretto.
 - **IA spenta:** nessun atto va perso e nessun tentativo viene consumato.
-- **Log:** in `log/leggibot.log`, con rotazione. Il token non vi compare mai.
+- **Log:** in `log/leggibot.log`, con rotazione. Il token e la chiave dell'IA non vi compaiono mai.
 
 ## Compilazione
 
