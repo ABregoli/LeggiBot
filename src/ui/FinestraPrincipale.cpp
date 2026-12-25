@@ -187,6 +187,12 @@ FinestraPrincipale::FinestraPrincipale(std::filesystem::path cartella)
     auto* registro = creaPaginaRegistro(x, Y, larga, h() - Y);
     impostazioni_ = new PaginaImpostazioni(x, Y, larga, h() - Y, config_, [this] {
         ricarica();
+        try {
+            if (!iaDaConfigurare()) llama::argomenti(*conf_);
+        } catch (const std::exception& e) {
+            AB_Toast::notify(AB_Toast::WARNING, "Salvate, ma l'IA non può partire", e.what(), 15);
+            return;
+        }
         avvisa(AB_Toast::SUCCESS, "Impostazioni salvate",
                server_.attivo() ? "Per usare le nuove, ferma e riavvia l'IA." : "");
     });

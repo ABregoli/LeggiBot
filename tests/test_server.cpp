@@ -40,6 +40,10 @@ TEST_CASE("argomenti di llama-server ricavati dalla configurazione") {
 
     c.urlModello = "http://192.168.1.5:8080";
     CHECK_THROWS_AS(llama::argomenti(c), ErroreConfigurazione);
+
+    c.programmaServer = d.percorso / "llama.exe";
+    scrivi(c.programmaServer, "x");
+    CHECK_THROWS_WITH_AS(llama::argomenti(c), doctest::Contains("serve llama-server"), ErroreConfigurazione);
 }
 
 TEST_CASE("gli errori di llama-server diventano consigli") {
@@ -47,6 +51,7 @@ TEST_CASE("gli errori di llama-server diventano consigli") {
                           "GGML_CPU"));
     CHECK(testo::contiene(llama::spiega("tensor 'blk.3' data is not within the file bounds, model is corrupted or incomplete"),
                           "incompleto"));
+    CHECK(testo::contiene(llama::spiega("error: unknown command '-m'"), "non è llama-server"));
     CHECK(llama::spiega("srv load_model: loading model").empty());
 }
 

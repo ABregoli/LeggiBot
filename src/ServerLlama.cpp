@@ -12,6 +12,11 @@ namespace leggibot::llama {
 std::vector<std::string> argomenti(const Configurazione& c) {
     if (c.programmaServer.empty()) throw ErroreConfigurazione("indica dove si trova llama-server nelle Impostazioni");
     if (c.fileModello.empty()) throw ErroreConfigurazione("indica il file del modello (.gguf) nelle Impostazioni");
+    // Nella stessa cartella ci sono programmi dal nome simile, che non accettano queste opzioni.
+    const auto nome = testo::minuscolo(versoUtf8(c.programmaServer.stem()));
+    if ((nome == "llama" || nome.rfind("llama-", 0) == 0) && nome != "llama-server")
+        throw ErroreConfigurazione("hai scelto " + versoUtf8(c.programmaServer.filename()) +
+                                   ", ma serve llama-server: sceglilo nelle Impostazioni");
     if (!std::filesystem::is_regular_file(c.programmaServer))
         throw ErroreConfigurazione("llama-server non trovato: " + versoUtf8(c.programmaServer));
     if (!std::filesystem::is_regular_file(c.fileModello))
@@ -38,7 +43,9 @@ std::string spiega(const std::string& riga) {
         return "llama.cpp è senza motore di calcolo: ricompilalo con -DGGML_CPU=ON "
                "(o -DGGML_CUDA=ON per una scheda NVIDIA)";
     if (ha("corrupted or incomplete") || ha("not within the file bounds") || ha("not within file bounds"))
-        return "il file del modello è incompleto o rovinato: scaricalo di nuovo";
+        return "il file del modello è incompleto o rovinato: scegline un altro nelle Impostazioni o scaricalo di nuovo";
+    if (ha("unknown command"))
+        return "il programma scelto non è llama-server: sceglilo nelle Impostazioni";
     if (ha("unknown model architecture"))
         return "questa versione di llama.cpp non conosce il modello: aggiorna llama.cpp";
     if (ha("couldn't bind") || ha("address already in use"))
