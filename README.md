@@ -107,15 +107,29 @@ Nei percorsi usa `/` oppure `\\`.
 
 ## Compilazione
 
-Servono Visual Studio 2022 con "Sviluppo di applicazioni desktop con C++", CMake e [vcpkg](https://github.com/microsoft/vcpkg), con la variabile `VCPKG_ROOT` impostata.
+Servono Visual Studio 2022 con "Sviluppo di applicazioni desktop con C++" e [Git](https://git-scm.com/download/win).
+
+**POCO, SQLite e le altre librerie non vanno installate a mano:** vcpkg ne scarica i sorgenti e li compila durante la configurazione, nelle versioni indicate in `vcpkg.json`.
+
+1. Installa vcpkg una volta sola. Non usare `--depth 1`: serve la cronologia completa.
 
 ```
+git clone https://github.com/microsoft/vcpkg C:\vcpkg
+C:\vcpkg\bootstrap-vcpkg.bat -disableMetrics
+```
+
+2. Apri "x64 Native Tools Command Prompt for VS 2022" nella cartella del progetto e compila:
+
+```
+set VCPKG_ROOT=C:\vcpkg
 cmake --preset windows
 cmake --build --preset windows
 ctest --preset windows
 ```
 
-La prima volta vcpkg compila le librerie e richiede diversi minuti.
+La prima configurazione compila POCO e OpenSSL dai sorgenti: può durare anche più di 10 minuti e sembrare ferma. Le volte successive vcpkg riusa il risultato. L'eseguibile è `build\Release\LeggiBot.exe` e non richiede DLL di queste librerie.
+
+Se qualcosa va storto con POCO, cancella la cartella `build` e ripeti: la configurazione conserva i percorsi di un tentativo precedente.
 
 | Modulo | Compito |
 |---|---|
