@@ -8,6 +8,7 @@
 #include <iterator>
 
 #include "Errori.h"
+#include "FonteGazzetta.h"
 #include "Json.h"
 #include "Testo.h"
 
@@ -152,6 +153,16 @@ Configurazione leggiConfigurazione(const std::filesystem::path& file) {
     c.urlCluster = indirizzoCluster(c.urlCluster);
     while (!c.urlModello.empty() && c.urlModello.back() == '/') c.urlModello.pop_back();
 
+    if (const auto g = o->getObject("gazzetta"))
+        if (const auto l = g->getArray("serie"))
+            for (std::size_t i = 0; i < l->size(); ++i) {
+                const auto s = l->getElement<std::string>(static_cast<unsigned>(i));
+                const auto& note = serieGazzetta();
+                if (std::none_of(note.begin(), note.end(), [&](const auto& x) { return s == x.sigla; }))
+                    throw ErroreConfigurazione("config.json: serie della Gazzetta sconosciuta: " + s);
+                c.serieGazzetta.push_back(s);
+            }
+
     if (const auto g = o->getObject("giorni")) {
         c.giorniPrimoAvvio = limitato(g, "primo_avvio", c.giorniPrimoAvvio, 1, 365);
         c.giorniRicontrollo = limitato(g, "ricontrollo", c.giorniRicontrollo, 0, 60);
@@ -183,6 +194,34 @@ Configurazione leggiConfigurazione(const std::filesystem::path& file) {
     return c;
 }
 
+namespace {
+
+// Prima si scrive accanto e poi si sostituisce: un'interruzione non lascia un file a metà.
+void scrivi(const std::filesystem::path& file, const json::Oggetto::Ptr& o) {
+    auto provvisorio = file;
+    provvisorio += ".tmp";
+    {
+        std::ofstream out(provvisorio, std::ios::binary | std::ios::trunc);
+        o->stringify(out, 2);
+        out << "\n";
+        if (!out.flush()) throw ErroreConfigurazione("non riesco a scrivere " + versoUtf8(file));
+    }
+    std::filesystem::rename(provvisorio, file);
+}
+
+}  // namespace
+
+void salvaSerieGazzetta(const std::filesystem::path& file, const std::vector<std::string>& serie) {
+    json::Oggetto::Ptr o = apri(file);
+    auto g = o->getObject("gazzetta");
+    if (!g) g = new json::Oggetto(Poco::JSON_PRESERVE_KEY_ORDER);
+    json::Lista::Ptr l = new json::Lista;
+    for (const auto& s : serie) l->add(s);
+    g->set("serie", l);
+    o->set("gazzetta", g);
+    scrivi(file, o);
+}
+
 void salvaImpostazioni(const std::filesystem::path& file, const Impostazioni& i) {
     json::Oggetto::Ptr o = std::filesystem::exists(file)
                                ? apri(file)
@@ -201,17 +240,7 @@ void salvaImpostazioni(const std::filesystem::path& file, const Impostazioni& i)
     m->set("attesa_secondi", i.attesaModelloSecondi);
     o->set("canale", i.canale);
     o->set("modello", m);
-
-    // Prima si scrive accanto e poi si sostituisce: un'interruzione non lascia un file a metà.
-    auto provvisorio = file;
-    provvisorio += ".tmp";
-    {
-        std::ofstream out(provvisorio, std::ios::binary | std::ios::trunc);
-        o->stringify(out, 2);
-        out << "\n";
-        if (!out.flush()) throw ErroreConfigurazione("non riesco a scrivere " + versoUtf8(file));
-    }
-    std::filesystem::rename(provvisorio, file);
+    scrivi(file, o);
 }
 
 }  // namespace leggibot

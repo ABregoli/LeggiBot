@@ -1,5 +1,6 @@
 // LeggiBot: raccoglie le nuove leggi italiane, le riassume con un'IA locale
 // e le pubblica su un canale Telegram. Parte, lavora e si chiude.
+#include <algorithm>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -8,6 +9,7 @@
 #include "ClientHttp.h"
 #include "Configurazione.h"
 #include "Errori.h"
+#include "FonteGazzetta.h"
 #include "FonteNormattiva.h"
 #include "IstanzaUnica.h"
 #include "Messaggi.h"
@@ -34,6 +36,8 @@ Uso: LeggiBot [opzioni]
   (nessuna opzione)   raccoglie, riassume e invia
   --prova             come sopra, ma stampa i messaggi a schermo senza inviarli
   --solo-raccolta     scarica gli atti nel database e si ferma
+  --gazzetta          legge solo i sommari della Gazzetta Ufficiale scelti in config.json
+  --hashtag           stampa l'elenco degli hashtag, da fissare in alto nel canale
   --stato             mostra la situazione del database
   --verifica          controlla Normattiva, IA e Telegram senza inviare nulla
   --config FILE       usa un altro file di configurazione
@@ -44,7 +48,7 @@ la chiave di clusterAI (solo se la chiede) in LEGGIBOT_CHIAVE_IA.
 )";
 
 struct Opzioni {
-    bool prova = false, soloRaccolta = false, stato = false, verifica = false, aiuto = false;
+    bool prova = false, soloRaccolta = false, gazzetta = false, hashtag = false, stato = false, verifica = false, aiuto = false;
     bool avanzamento = false;  // usata dall'interfaccia grafica
     std::filesystem::path config;
 };
@@ -56,6 +60,8 @@ Opzioni leggiOpzioni(const std::vector<std::string>& argomenti, const std::files
         const auto& a = argomenti[i];
         if (a == "--prova") o.prova = true;
         else if (a == "--solo-raccolta") o.soloRaccolta = true;
+        else if (a == "--gazzetta") o.gazzetta = true;
+        else if (a == "--hashtag") o.hashtag = true;
         else if (a == "--stato") o.stato = true;
         else if (a == "--verifica") o.verifica = true;
         else if (a == "--avanzamento") o.avanzamento = true;
@@ -80,6 +86,30 @@ void mostraStato(const Archivio& db) {
         std::cout << "  " << codice << "  " << messaggi::intestazioneAtto(*a) << "  [" << nomeStato(s.stato) << "]"
                   << (s.ultimoErrore.empty() ? "" : " " + s.ultimoErrore) << "\n";
     }
+}
+
+// I sommari non toccano leggi, riassunti e invii. Un errore qui non ferma il resto.
+bool leggiGazzetta(const Configurazione& c, IClientHttp& http, Archivio& db) {
+    PoliticaTentativi pochi;
+    pochi.massimo = std::min(c.tentativiRete, 3);
+    FonteGazzetta fonte(http, pochi, pausaReale);
+    bool bene = true;
+    for (const auto& serie : c.serieGazzetta) {
+        const std::string nome = "Gazzetta Ufficiale, " + nomeSerie(serie);
+        try {
+            const auto n = fonte.scarica(serie);
+            const auto e = db.aggiungiGazzetta(n);
+            registro::info(nome + " n. " + std::to_string(n.numero) + " del " + date::italiana(n.data) + ": " +
+                           std::to_string(e.nuove) + " atti nuovi");
+            if (e.numeriSaltati > 0)
+                registro::avviso(nome + ": " + std::to_string(e.numeriSaltati) +
+                                 " numeri usciti a PC spento non sono più nel sommario, consultali sul sito");
+        } catch (const std::exception& e) {
+            bene = false;
+            registro::errore(nome + ": " + e.what());
+        }
+    }
+    return bene;
 }
 
 int verifica(const Configurazione& c, IClientHttp& http, const std::string& token, const std::string& chiaveIa) {
@@ -124,6 +154,10 @@ int esegui(const std::vector<std::string>& argomenti, const std::filesystem::pat
         return OK;
     }
     const auto c = leggiConfigurazione(o.config);
+    if (o.hashtag) {
+        std::cout << messaggi::elencoHashtag(c.temi);
+        return OK;
+    }
     const auto token = leggiToken();
     const auto chiaveIa = leggiChiaveIa();
     registro::nascondi({token, chiaveIa});
@@ -144,6 +178,11 @@ int esegui(const std::vector<std::string>& argomenti, const std::filesystem::pat
     if (o.stato) {
         mostraStato(db);
         return OK;
+    }
+
+    if (o.gazzetta) {
+        if (c.serieGazzetta.empty()) throw ErroreConfigurazione("scegli almeno una serie della Gazzetta Ufficiale");
+        return leggiGazzetta(c, http, db) ? OK : PROBLEMI;
     }
 
     if (!o.prova && !o.soloRaccolta) {
@@ -184,6 +223,7 @@ int esegui(const std::vector<std::string>& argomenti, const std::filesystem::pat
         motore.raccogli(date::oggiLocale(), r);
     else
         r = motore.esegui(date::oggiLocale());
+    if (!c.serieGazzetta.empty() && !leggiGazzetta(c, http, db)) r.problemi = true;
     registro::info("Fine: " + std::to_string(r.nuovi) + " nuovi, " + std::to_string(r.riassunti) + " riassunti, " +
                    std::to_string(r.inviati) + " inviati" + (r.problemi ? ", con problemi" : ""));
     return r.problemi ? PROBLEMI : OK;

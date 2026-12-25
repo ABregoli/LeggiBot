@@ -231,6 +231,24 @@ FinestraPrincipale::FinestraPrincipale(std::filesystem::path cartella)
     constexpr int Y = 90;
     auto* pagine = new Fl_Group(x, Y, larga, h() - Y);
     auto* leggi = creaPaginaLeggi(x, Y, larga, h() - Y);
+    PaginaGazzetta::Azioni azioni;
+    azioni.configurazione = [this] { return conf_ ? &*conf_ : nullptr; };
+    azioni.scegliSerie = [this](const std::vector<std::string>& serie) {
+        try {
+            salvaSerieGazzetta(config_, serie);
+        } catch (const std::exception& e) {
+            scrivi(e.what());
+            avvisa(AB_Toast::FAILURE, "Scelta non salvata", e.what());
+        }
+        ricarica();
+    };
+    azioni.scarica = [this] { chiedi({"--gazzetta"}, false); };
+    azioni.riassunta = [this](const std::string& c) {
+        return std::find(codici_.begin(), codici_.end(), c) != codici_.end();
+    };
+    azioni.apri = [this](const std::string& c) { apriLegge(c); };
+    azioni.errore = [this](const std::string& e) { scrivi(e); };
+    gazzetta_ = new PaginaGazzetta(x, Y, larga, h() - Y, std::move(azioni));
     calendario_ = new PaginaCalendario(
         x, Y, larga, h() - Y, [this] { return tutteLeLeggi(); }, [this](const std::string& c) { apriLegge(c); });
     auto* registro = creaPaginaRegistro(x, Y, larga, h() - Y);
@@ -250,6 +268,7 @@ FinestraPrincipale::FinestraPrincipale(std::filesystem::path cartella)
     contenuto->end();
 
     voceLeggi_ = barra_->add("Leggi", AB_ICON_FILE, leggi);
+    voceGazzetta_ = barra_->add("Gazzetta", AB_ICON_SEARCH, gazzetta_);
     voceCalendario_ = barra_->add("Calendario", AB_ICON_CALENDAR, calendario_);
     voceRegistro_ = barra_->add("Registro", AB_ICON_TABLE, registro);
     voceImpostazioni_ = barra_->add_footer("Impostazioni", AB_ICON_SETTINGS, impostazioni_);
@@ -442,12 +461,14 @@ void FinestraPrincipale::aggiornaColori() {
     attivita_->labelcolor(tema::attenuato());
     for (auto* b : {avanzaConto_, avanzaFase_, avanzaTempo_}) b->labelcolor(tema::attenuato());
     impostazioni_->aggiornaColori();
+    gazzetta_->aggiornaColori();
     calendario_->aggiornaColori();
     if (barra_->value() == voceCalendario_) calendario_->carica();
 }
 
 void FinestraPrincipale::vaiA(int voce) {
     barra_->value(voce);
+    if (voce == voceGazzetta_) gazzetta_->carica();
     if (voce == voceCalendario_) calendario_->carica();  // anche perché nel frattempo può essere cambiato giorno
     // Le modifiche non ancora salvate restano dove sono.
     if (voce == voceImpostazioni_) impostazioni_->aggiornaColori();
@@ -602,6 +623,7 @@ void FinestraPrincipale::aggiornaElenco() {
     barra_->badge(voceLeggi_, nullptr);
     if (!conf_ || !std::filesystem::exists(conf_->database)) {
         mostraAtto();
+        if (barra_->value() == voceGazzetta_) gazzetta_->carica();
         return;
     }
     try {
@@ -627,6 +649,7 @@ void FinestraPrincipale::aggiornaElenco() {
         scrivi(e.what());
     }
     mostraAtto();
+    if (barra_->value() == voceGazzetta_) gazzetta_->carica();
     if (barra_->value() == voceCalendario_) calendario_->carica();
 }
 
@@ -688,6 +711,7 @@ void FinestraPrincipale::aggiornaComandi() {
     const bool occupato = lavoro_.attivo() || !inAttesaDellIa_.empty();
     for (auto* b : {prova_, invia_, raccogli_, verifica_}) conf_ && !occupato ? b->activate() : b->deactivate();
     occupato ? ferma_->activate() : ferma_->deactivate();
+    gazzetta_->occupata(occupato);
     interruttoreIa_->label(server_.attivo() ? "Ferma IA" : iaDaConfigurare() ? "Configura" : "Avvia IA");
     interruttoreIa_->tooltip(server_.attivo() ? "Spegne llama-server"
                                               : "Avvia llama-server con il modello scelto nelle Impostazioni");

@@ -61,12 +61,13 @@ Il primo comando controlla Normattiva, IA e Telegram, compreso se il bot può pu
 
 `LeggiBotUI.exe` fa le stesse cose da una finestra. Va tenuto nella stessa cartella di `LeggiBot.exe`, con cui condivide `config.json` e database.
 
-Ha l'aspetto di Windows 11 e segue il tema chiaro o scuro scelto in Windows. A sinistra ci sono quattro pagine: **Leggi** (elenco, riassunto e comandi), **Calendario**, **Registro** e **Impostazioni**. Gli avvisi compaiono in basso a destra.
+Ha l'aspetto di Windows 11 e segue il tema chiaro o scuro scelto in Windows. A sinistra ci sono cinque pagine: **Leggi** (elenco, riassunto e comandi), **Gazzetta**, **Calendario**, **Registro** e **Impostazioni**. Gli avvisi compaiono in basso a destra.
 
 - **Impostazioni:** canale, motore dell'IA (`llama-server` con modello e contesto, oppure clusterAI con il suo indirizzo) e attesa. Token e chiave restano nelle variabili d'ambiente.
 - **Avvia IA / Ferma IA:** accende e spegne `llama-server`. Se non parte, il motivo compare in alto e nel registro. Chiudendo la finestra si spegne anche l'IA avviata da lì.
 - **Prova senza inviare** e **Invia su Telegram:** se l'IA è spenta la accendono e cominciano quando è pronta. L'invio chiede sempre conferma.
 - **Avanzamento:** durante la raccolta si vede il tempo trascorso; se il server non dice quanto ha letto, al posto della percentuale c'è un trattino. Mentre l'IA riassume si vedono legge e parte in corso, percentuale di testo letto, token letti e scritti, velocità e tempo. Il tempo rimanente è una stima e compare dopo il primo riassunto parziale.
+- **Gazzetta:** i sommari della Gazzetta Ufficiale, con ricerca e filtri per serie, tipo e regione. Vedi [Gazzetta Ufficiale](#gazzetta-ufficiale).
 - **Calendario:** le leggi in ordine di entrata in vigore. Prima quelle in arrivo, poi quelle già in vigore, in fondo quelle senza data. La data è quella generale fornita da Normattiva. Se il testo dà ad alcune disposizioni una decorrenza propria, la frase viene riportata com'è.
 - **Ferma:** interrompe il lavoro, che poi riprende da dove è arrivato.
 
@@ -76,6 +77,21 @@ Per compilarla serve la FLTK modificata con gli oggetti `AB_` (`AB_Nav_Bar`, `AB
 
 L'attività pianificata continua a usare `LeggiBot.exe` e non accende l'IA: per i riassunti automatici `llama-server` deve essere già attivo.
 
+## Gazzetta Ufficiale
+
+La pagina **Gazzetta** mostra tutti gli atti, non solo le leggi: Serie Generale, Corte Costituzionale, Unione Europea, Regioni, Concorsi, Contratti Pubblici e Foglio delle inserzioni. Si spuntano le serie da leggere e si preme **Scarica ora**. Da quel momento vengono lette anche a ogni esecuzione normale. All'inizio non ne è scelta nessuna.
+
+- **Fonte:** i [feed RSS ufficiali](https://www.gazzettaufficiale.it) della Gazzetta, una richiesta per serie. Il testo è gratuito e non autentico. Ogni feed contiene solo l'ultimo numero: quelli usciti a PC spento non si recuperano e vengono segnalati nel registro.
+- **Solo consultazione:** il feed dà titolo, oggetto e link, non il testo. Questi atti non vengono riassunti né inviati su Telegram. Concorsi e inserzioni possono contenere nomi di persone.
+- **Regione:** è un dato della Gazzetta quando l'atto è di una regione. Con un asterisco è dedotta, dal comune nel nome dell'ente (elenco [comuni-json](https://github.com/matteocontrini/comuni-json), dati ISTAT 2020) oppure perché citata nell'oggetto. Per un ente nazionale con sede a Roma l'asterisco indica quindi il Lazio. Altrimenti è "non indicata".
+- **Database:** al primo avvio si aggiungono tre tabelle. Se ci sono già leggi, prima viene salvata una copia accanto, con nome che finisce in `.prima-della-gazzetta`.
+
+## Filtrare le notizie su Telegram
+
+Ogni nuovo messaggio comincia con gli hashtag del tema, del tipo di atto e, solo se il titolo della legge la nomina, della regione: per esempio `#fisco #DecretoLegge #Lazio`. Toccandone uno si vedono solo i messaggi di quella categoria. Nei riepiloghi manca il tema, perché gli atti non sono riassunti.
+
+`LeggiBot.exe --hashtag` stampa l'elenco completo, da pubblicare e fissare in alto nel canale.
+
 ## Comandi
 
 | Comando | Effetto |
@@ -83,6 +99,8 @@ L'attività pianificata continua a usare `LeggiBot.exe` e non accende l'IA: per 
 | `LeggiBot.exe` | Raccoglie, riassume e invia |
 | `--prova` | Stampa i messaggi senza inviarli |
 | `--solo-raccolta` | Scarica gli atti nel database e si ferma |
+| `--gazzetta` | Legge solo i sommari della Gazzetta scelti |
+| `--hashtag` | Stampa l'elenco degli hashtag da fissare nel canale |
 | `--stato` | Mostra ultima data completata e atti in sospeso |
 | `--verifica` | Controlla i collegamenti senza inviare nulla |
 | `--config FILE` | Usa un altro file di configurazione |
@@ -114,6 +132,7 @@ Anche `llama-server` deve essere attivo: puoi metterne un collegamento nella car
 |---|---|---|
 | `canale` | Canale Telegram | |
 | `temi` | Temi tra cui scegliere; "altro" c'è sempre | 7 temi |
+| `gazzetta.serie` | Serie da leggere: `SG`, `S1`, `S2`, `S3`, `S4`, `S5`, `P2` | nessuna |
 | `modello.motore` | `locale` (llama-server) oppure `clusterai` | `locale` |
 | `modello.clusterai.url` | Indirizzo di clusterAI, con o senza `/v1` | `http://127.0.0.1:8080` |
 | `modello.clusterai.nome` | Nome del modello; vuoto usa quello caricato | |
@@ -205,6 +224,7 @@ Senza preset, per esempio aprendo la cartella in Visual Studio, CMake usa da sol
 | `Motore` | Recupero, stati e avanzamento della data |
 | `DivisoreTesto`, `Sintetizzatore`, `Verificatore` | Divisione, sintesi e controllo dei numeri |
 | `Calendario` | Ordine per entrata in vigore e decorrenze particolari |
+| `FonteGazzetta`, `Regioni`, `Comuni` | Sommari della Gazzetta e regione degli atti |
 | `ui/`, `Processo`, `ServerLlama` | Interfaccia grafica e avvio di llama-server |
 | `Messaggi`, `Pubblicatore` | Messaggi e invio, oppure stampa in prova |
 | `ClientHttp` | HTTPS con certificati sempre verificati e nuovi tentativi |

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "Date.h"
+#include "FonteGazzetta.h"
 #include "Modelli.h"
 
 struct sqlite3;
@@ -23,6 +24,12 @@ public:
 
 struct Conteggi {
     int scaricati = 0, riassunti = 0, inviati = 0, errori = 0;
+    int totale() const { return scaricati + riassunti + inviati + errori; }
+};
+
+// Campi vuoti: nessun filtro. Regione "?" = non indicata.
+struct FiltroGazzetta {
+    std::string serie, tipo, regione;
 };
 
 class Archivio : public IMemoriaBlocchi {
@@ -61,9 +68,19 @@ public:
 
     Conteggi conteggi() const;
 
+    // Sommari della Gazzetta: separati dagli atti, non vengono né riassunti né inviati.
+    struct EsitoGazzetta {
+        int nuove = 0;
+        int numeriSaltati = 0;  // usciti dall'ultima lettura e non più disponibili nel feed
+    };
+    EsitoGazzetta aggiungiGazzetta(const NumeroGazzetta& n);
+    std::vector<VoceGazzetta> gazzetta(const FiltroGazzetta& f, int massimo) const;  // dalla più recente
+    std::vector<std::string> tipiGazzetta(const std::string& serie) const;
+
 private:
     void esegui(const char* sql) const;
     void creaSchema();
+    void aggiungiTabelleGazzetta(const std::filesystem::path& file);
     sqlite3* db_ = nullptr;
 };
 

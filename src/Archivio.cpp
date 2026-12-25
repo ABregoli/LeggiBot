@@ -133,6 +133,7 @@ Archivio::Archivio(const std::filesystem::path& file) {
         sqlite3_busy_timeout(db_, 5000);
         esegui("PRAGMA foreign_keys = ON");
         creaSchema();
+        aggiungiTabelleGazzetta(file);
     } catch (...) {
         sqlite3_close(db_);
         throw;
@@ -150,8 +151,8 @@ void Archivio::creaSchema() {
     v.riga();
     const auto versione = v.intero(0);
     v.esegui();
-    if (versione == 1) return;
-    if (versione > 1) throw std::runtime_error("database creato da una versione più recente di LeggiBot");
+    if (versione == 1 || versione == 2) return;
+    if (versione > 2) throw std::runtime_error("database creato da una versione più recente di LeggiBot");
 
     Transazione t(db_);
     esegui(R"sql(
@@ -232,6 +233,129 @@ void Archivio::creaSchema() {
         PRAGMA user_version = 1;
     )sql");
     t.conferma();
+}
+
+// Versione 2 del database: aggiunge tabelle senza toccare quelle esistenti.
+void Archivio::aggiungiTabelleGazzetta(const std::filesystem::path& file) {
+    const auto versione = [&] {
+        Comando v(db_, "PRAGMA user_version");
+        v.riga();
+        return v.intero(0);
+    };
+    if (versione() >= 2) return;
+    // Se ci sono già dati si conserva una copia di com'erano.
+    auto copia = file;
+    copia += ".prima-della-gazzetta";
+    if (conteggi().totale() > 0 && !std::filesystem::exists(copia))
+        Comando(db_, "VACUUM INTO ?").con(versoUtf8(copia)).esegui();
+
+    Transazione t(db_);
+    if (versione() >= 2) return;  // nel frattempo ci ha pensato un altro processo
+    esegui(R"sql(
+        CREATE TABLE voce_gazzetta (
+            serie           TEXT NOT NULL,
+            codice          TEXT NOT NULL,
+            data            TEXT NOT NULL,
+            numero          INTEGER NOT NULL,
+            ente            TEXT NOT NULL,
+            tipo            TEXT NOT NULL,
+            estremi         TEXT NOT NULL,
+            oggetto         TEXT NOT NULL,
+            link            TEXT NOT NULL,
+            origine_regione TEXT NOT NULL CHECK (origine_regione IN ('','ente','sede','oggetto')),
+            aggiunta_il     TEXT NOT NULL,
+            PRIMARY KEY (serie, codice)
+        );
+        CREATE INDEX voce_gazzetta_per_data ON voce_gazzetta (data);
+        CREATE TABLE regione_gazzetta (
+            serie   TEXT NOT NULL,
+            codice  TEXT NOT NULL,
+            regione TEXT NOT NULL,
+            PRIMARY KEY (serie, codice, regione),
+            FOREIGN KEY (serie, codice) REFERENCES voce_gazzetta (serie, codice) ON DELETE CASCADE
+        );
+        CREATE TABLE numero_gazzetta (
+            serie  TEXT NOT NULL,
+            anno   INTEGER NOT NULL,
+            numero INTEGER NOT NULL,
+            PRIMARY KEY (serie, anno, numero)
+        );
+        PRAGMA user_version = 2;
+    )sql");
+    t.conferma();
+}
+
+Archivio::EsitoGazzetta Archivio::aggiungiGazzetta(const NumeroGazzetta& n) {
+    EsitoGazzetta esito;
+    const long long anno = std::stoi(n.data.substr(0, 4));
+    Transazione t(db_);
+    {
+        Comando u(db_, "SELECT max(numero) FROM numero_gazzetta WHERE serie=? AND anno=?");
+        u.con(n.serie).con(anno).riga();
+        const auto ultimo = static_cast<int>(u.intero(0));  // 0 se non ce n'è nessuno
+        if (ultimo > 0 && n.numero > ultimo + 1) esito.numeriSaltati = n.numero - ultimo - 1;
+    }
+    Comando(db_, "INSERT OR IGNORE INTO numero_gazzetta (serie,anno,numero) VALUES (?,?,?)")
+        .con(n.serie).con(anno).con(static_cast<long long>(n.numero)).esegui();
+    const auto ora = date::adessoUtc();
+    for (const auto& v : n.voci) {
+        const char* origine = v.regione.origine == regioni::Origine::Ente      ? "ente"
+                              : v.regione.origine == regioni::Origine::Sede    ? "sede"
+                              : v.regione.origine == regioni::Origine::Oggetto ? "oggetto"
+                                                                               : "";
+        Comando(db_, "INSERT INTO voce_gazzetta (serie,codice,data,numero,ente,tipo,estremi,oggetto,link,"
+                     "origine_regione,aggiunta_il) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING")
+            .con(v.serie).con(v.codice).con(v.data).con(static_cast<long long>(v.numero)).con(v.ente).con(v.tipo)
+            .con(v.estremi).con(v.oggetto).con(v.link).con(origine).con(ora).esegui();
+        if (sqlite3_changes(db_) == 0) continue;
+        ++esito.nuove;
+        for (const auto& r : v.regione.regioni)
+            Comando(db_, "INSERT OR IGNORE INTO regione_gazzetta (serie,codice,regione) VALUES (?,?,?)")
+                .con(v.serie).con(v.codice).con(r).esegui();
+    }
+    t.conferma();
+    return esito;
+}
+
+std::vector<VoceGazzetta> Archivio::gazzetta(const FiltroGazzetta& f, int massimo) const {
+    // I filtri vuoti valgono sempre; "?" cerca gli atti senza regione.
+    Comando c(db_,
+              "SELECT serie,codice,data,numero,ente,tipo,estremi,oggetto,link,origine_regione,"
+              "(SELECT group_concat(regione,'|') FROM regione_gazzetta r WHERE r.serie=v.serie AND r.codice=v.codice) "
+              "FROM voce_gazzetta v WHERE (?1='' OR serie=?1) AND (?2='' OR tipo=?2) AND (?3='' "
+              "OR (?3='?' AND origine_regione='') OR EXISTS (SELECT 1 FROM regione_gazzetta r "
+              "WHERE r.serie=v.serie AND r.codice=v.codice AND r.regione=?3)) ORDER BY data DESC,rowid LIMIT ?4");
+    c.con(f.serie).con(f.tipo).con(f.regione).con(static_cast<long long>(massimo));
+    std::vector<VoceGazzetta> tutte;
+    while (c.riga()) {
+        VoceGazzetta v;
+        v.serie = c.testo(0);
+        v.codice = c.testo(1);
+        v.data = c.testo(2);
+        v.numero = static_cast<int>(c.intero(3));
+        v.ente = c.testo(4);
+        v.tipo = c.testo(5);
+        v.estremi = c.testo(6);
+        v.oggetto = c.testo(7);
+        v.link = c.testo(8);
+        const auto o = c.testo(9);
+        v.regione.origine = o == "ente"      ? regioni::Origine::Ente
+                            : o == "sede"    ? regioni::Origine::Sede
+                            : o == "oggetto" ? regioni::Origine::Oggetto
+                                             : regioni::Origine::Nessuna;
+        std::istringstream nomi(c.testo(10));
+        for (std::string r; std::getline(nomi, r, '|');) v.regione.regioni.push_back(r);
+        tutte.push_back(std::move(v));
+    }
+    return tutte;
+}
+
+std::vector<std::string> Archivio::tipiGazzetta(const std::string& serie) const {
+    Comando c(db_, "SELECT DISTINCT tipo FROM voce_gazzetta WHERE tipo<>'' AND (?1='' OR serie=?1) ORDER BY tipo");
+    c.con(serie);
+    std::vector<std::string> r;
+    while (c.riga()) r.push_back(c.testo(0));
+    return r;
 }
 
 bool Archivio::aggiungi(const Atto& a) {

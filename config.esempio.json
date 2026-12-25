@@ -15,6 +15,9 @@
     "file": "",
     "contesto": 8192
   },
+  "gazzetta": {
+    "serie": []
+  },
   "giorni": {
     "primo_avvio": 7,
     "ricontrollo": 3

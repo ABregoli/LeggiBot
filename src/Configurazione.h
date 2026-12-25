@@ -25,6 +25,9 @@ struct Configurazione {
     std::filesystem::path fileModello;      // modello .gguf
     int contestoServer = 8192;
 
+    // Serie della Gazzetta Ufficiale di cui leggere il sommario (es. "SG"). Vuoto: nessuna.
+    std::vector<std::string> serieGazzetta;
+
     int giorniPrimoAvvio = 7;
     int giorniRicontrollo = 3;
     int sogliaRiepilogo = 10;
@@ -67,6 +70,9 @@ struct Impostazioni {
 };
 // Aggiorna solo questi campi e lascia intatti gli altri. Crea il file se manca.
 void salvaImpostazioni(const std::filesystem::path& file, const Impostazioni& i);
+
+// Come sopra, solo per l'elenco delle serie della Gazzetta.
+void salvaSerieGazzetta(const std::filesystem::path& file, const std::vector<std::string>& serie);
 
 std::string versoUtf8(const std::filesystem::path& p);
 std::filesystem::path daUtf8(const std::string& s);

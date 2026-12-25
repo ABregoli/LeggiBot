@@ -7,6 +7,7 @@
 #include "DivisoreTesto.h"
 #include "IstanzaUnica.h"
 #include "Messaggi.h"
+#include "Regioni.h"
 #include "Testo.h"
 
 using namespace prove;
@@ -79,6 +80,37 @@ TEST_CASE("messaggio singolo: contenuto, HTML protetto e limite di Telegram") {
     CHECK(testo::contiene(m, "Sintesi automatica senza valore legale"));
 
     a.titolo = std::string(9000, 'x');
+    s.cosaCambia = {std::string(300, 'y'), std::string(300, 'y'), std::string(300, 'y')};
+    s.perChi = s.daQuando = std::string(300, 'z');
+    s.attiModificati = std::vector<std::string>(5, std::string(150, 'w'));
+    s.valoriNonTrovati = std::vector<std::string>(50, "123.456");
+    CHECK(messaggi::lunghezzaVisibile(messaggi::singolo(a, s)) <= messaggi::LIMITE_TELEGRAM);
+}
+
+TEST_CASE("hashtag: tema, tipo di atto e regione nominata nel titolo") {
+    auto a = atto("26G00235", "2026-12-21");
+    a.tipo = "DECRETO-LEGGE";
+    a.titolo = "Interventi urgenti nella Regione Emilia-Romagna";
+    auto s = sintesi();
+    CHECK(messaggi::singolo(a, s).rfind("#fisco #DecretoLegge #EmiliaRomagna\n", 0) == 0);
+    s.tema = "previdenza e sanità";
+    a.tipo = "DECRETO LEGISLATIVO";
+    a.titolo = "Norme per il vino Lazio";  // non dice che riguarda la regione
+    CHECK(messaggi::singolo(a, s).rfind("#previdenza_e_sanità #DecretoLegislativo\n", 0) == 0);
+    a.titolo = "Modifiche allo statuto della Regione autonoma Valle d'Aosta";
+    CHECK(messaggi::hashtagAtto(a) == std::vector<std::string>{"#DecretoLegislativo", "#ValleDAosta"});
+    CHECK(testo::contiene(messaggi::riepiloghi({a}).at(0).html, "#DecretoLegislativo #ValleDAosta"));
+
+    // Ogni hashtag usato nei messaggi è nell'elenco da fissare, che sta in un messaggio.
+    const auto elenco = messaggi::elencoHashtag({"fisco", "altro"});
+    for (const char* h : {"#fisco", "#Legge ", "#DecretoLegge", "#ValleDAosta", "#EmiliaRomagna"})
+        CHECK(testo::contiene(elenco, h));
+    CHECK(messaggi::lunghezzaVisibile(elenco) <= messaggi::LIMITE_TELEGRAM);
+
+    // Anche con tutte le regioni nel titolo il messaggio resta nel limite.
+    a.titolo = "Regioni";
+    for (const auto& r : regioni::elenco()) a.titolo += " " + r;
+    a.titolo += " " + std::string(900, 'x');
     s.cosaCambia = {std::string(300, 'y'), std::string(300, 'y'), std::string(300, 'y')};
     s.perChi = s.daQuando = std::string(300, 'z');
     s.attiModificati = std::vector<std::string>(5, std::string(150, 'w'));

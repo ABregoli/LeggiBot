@@ -12,6 +12,10 @@ namespace leggibot::messaggi {
 constexpr std::size_t LIMITE_TELEGRAM = 4096;
 
 std::string intestazioneAtto(const Atto& a);  // es. "Legge 21/12/2026, n. 235"
+// Hashtag presi da elenchi fissi: chi legge il canale li tocca per filtrare. Tipo e regioni, senza il tema.
+// La regione c'è solo se il titolo dell'atto la nomina ("Regione Lazio").
+std::vector<std::string> hashtagAtto(const Atto& a);
+std::string elencoHashtag(const std::vector<std::string>& temi);  // testo semplice, da fissare nel canale
 std::string singolo(const Atto& a, const Sintesi& s);
 
 struct Riepilogo {

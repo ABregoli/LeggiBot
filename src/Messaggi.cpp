@@ -1,6 +1,7 @@
 #include "Messaggi.h"
 
 #include "Date.h"
+#include "Regioni.h"
 #include "Testo.h"
 
 namespace leggibot::messaggi {
@@ -16,7 +17,45 @@ std::string link(const std::string& url, const std::string& etichetta) {
 
 std::string vigore(const Atto& a) { return a.dataVigore ? date::italiana(*a.dataVigore) : "non indicato"; }
 
-std::string hashtag(const std::string& tema) { return "#" + testo::sostituisci(tema, " ", "_"); }
+// Telegram accetta solo lettere, cifre e trattino basso. Le lettere accentate restano.
+bool ammesso(char c) {
+    const auto u = static_cast<unsigned char>(c);
+    return u >= 0x80 || (u >= '0' && u <= '9') || (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z');
+}
+
+// "previdenza sociale" -> "#previdenza_sociale"
+std::string hashtagTema(const std::string& tema) {
+    std::string r;
+    for (char c : tema) {
+        if (ammesso(c)) r += c;
+        else if (!r.empty() && r.back() != '_') r += '_';
+    }
+    while (!r.empty() && r.back() == '_') r.pop_back();
+    return "#" + (r.empty() ? "altro" : r);
+}
+
+// "Emilia-Romagna" -> "#EmiliaRomagna"
+std::string hashtagNome(const std::string& nome) {
+    std::string r = "#";
+    bool iniziale = true;
+    for (char c : nome) {
+        if (ammesso(c)) r += iniziale && c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
+        iniziale = !ammesso(c);
+    }
+    return r;
+}
+
+struct TipoAtto {
+    const char *nome, *hashtag;
+};
+constexpr TipoAtto TIPI[] = {
+    {"LEGGE", "#Legge"}, {"DECRETO LEGGE", "#DecretoLegge"}, {"DECRETO LEGISLATIVO", "#DecretoLegislativo"}};
+
+std::string unisci(const std::vector<std::string>& v) {
+    std::string r;
+    for (const auto& x : v) r += (r.empty() ? "" : " ") + x;
+    return r;
+}
 
 }  // namespace
 
@@ -26,9 +65,31 @@ std::string intestazioneAtto(const Atto& a) {
     return tipo + " " + date::italiana(a.dataAtto) + ", n. " + a.numero;
 }
 
+std::vector<std::string> hashtagAtto(const Atto& a) {
+    std::vector<std::string> r;
+    const auto tipo = regioni::normalizza(a.tipo);
+    for (const auto& t : TIPI)
+        if (tipo == t.nome) r.push_back(t.hashtag);
+    for (const auto& x : regioni::riconosci("", a.titolo).regioni) r.push_back(hashtagNome(x));
+    return r;
+}
+
+std::string elencoHashtag(const std::vector<std::string>& temi) {
+    std::vector<std::string> t, tipi, nomi;
+    for (const auto& x : temi) t.push_back(hashtagTema(x));
+    for (const auto& x : TIPI) tipi.push_back(x.hashtag);
+    for (const auto& x : regioni::elenco()) nomi.push_back(hashtagNome(x));
+    return "🔎 Come filtrare le notizie\n"
+           "Tocca un hashtag per vedere solo i messaggi di quella categoria.\n\n"
+           "Tema\n" + unisci(t) + "\n\nTipo di atto\n" + unisci(tipi) +
+           "\n\nRegione (solo se il titolo della legge la nomina)\n" + unisci(nomi) + "\n";
+}
+
 std::string singolo(const Atto& a, const Sintesi& s) {
     using testo::escapeHtml;
-    std::string m = escapeHtml(hashtag(s.tema)) + "\n<b>" + escapeHtml(intestazioneAtto(a)) + "</b>\n" +
+    auto filtri = hashtagAtto(a);
+    filtri.insert(filtri.begin(), hashtagTema(s.tema));
+    std::string m = escapeHtml(unisci(filtri)) + "\n<b>" + escapeHtml(intestazioneAtto(a)) + "</b>\n" +
                     escapeHtml(testo::accorcia(a.titolo, 700)) + "\n\n";
     if (s.disponibile) {
         if (s.cosaCambia.size() == 1) {
@@ -66,8 +127,11 @@ std::vector<Riepilogo> riepiloghi(const std::vector<Atto>& atti, std::size_t lim
     std::vector<Riepilogo> gruppi;
     std::size_t usati = 0;
     for (const auto& a : atti) {
+        // Il tema manca: nel riepilogo gli atti non sono riassunti.
+        const auto filtri = unisci(hashtagAtto(a));
         const std::string voce = "• " + link(a.linkUfficiale, intestazioneAtto(a)) + "\n" +
-                                 testo::escapeHtml(testo::accorcia(a.titolo, 250)) + "\n";
+                                 testo::escapeHtml(testo::accorcia(a.titolo, 250)) + "\n" +
+                                 (filtri.empty() ? "" : filtri + "\n");
         const auto l = lunghezzaVisibile(voce);
         if (gruppi.empty() || (usati + l > limite && !gruppi.back().codici.empty())) {
             gruppi.emplace_back();

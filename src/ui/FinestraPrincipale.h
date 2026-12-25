@@ -22,6 +22,7 @@
 #include "Avanzamento.h"
 #include "Configurazione.h"
 #include "PaginaCalendario.h"
+#include "PaginaGazzetta.h"
 #include "PaginaImpostazioni.h"
 #include "Processo.h"
 
@@ -85,7 +86,8 @@ private:
     std::vector<std::string> inAttesaDellIa_;  // comando da eseguire quando l'IA è pronta
 
     AB_Nav_Bar* barra_;
-    int voceLeggi_ = 0, voceCalendario_ = 0, voceRegistro_ = 0, voceImpostazioni_ = 0;
+    int voceLeggi_ = 0, voceGazzetta_ = 0, voceCalendario_ = 0, voceRegistro_ = 0, voceImpostazioni_ = 0;
+    PaginaGazzetta* gazzetta_ = nullptr;
     PaginaCalendario* calendario_;
     PaginaImpostazioni* impostazioni_;
 

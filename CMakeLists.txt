@@ -22,11 +22,11 @@ if(LEGGIBOT_LIBRERIE)
 endif()
 
 if(WIN32)
-  find_package(Poco REQUIRED COMPONENTS Foundation JSON Util Net NetSSLWin)
+  find_package(Poco REQUIRED COMPONENTS Foundation XML JSON Util Net NetSSLWin)
   set(LEGGIBOT_TLS Poco::NetSSLWin)
 else()
   # Usato solo per provare il codice su Linux.
-  find_package(Poco REQUIRED COMPONENTS Foundation JSON Util Net NetSSL)
+  find_package(Poco REQUIRED COMPONENTS Foundation XML JSON Util Net NetSSL)
   set(LEGGIBOT_TLS Poco::NetSSL)
 endif()
 find_package(SQLite3 REQUIRED)
@@ -40,15 +40,18 @@ add_library(leggibot_core STATIC
   src/Avanzamento.cpp
   src/Calendario.cpp
   src/ClientHttp.cpp
+  src/Comuni.cpp
   src/Configurazione.cpp
   src/Date.cpp
   src/DivisoreTesto.cpp
+  src/FonteGazzetta.cpp
   src/FonteNormattiva.cpp
   src/IstanzaUnica.cpp
   src/Messaggi.cpp
   src/Motore.cpp
   src/Processo.cpp
   src/Pubblicatore.cpp
+  src/Regioni.cpp
   src/Registro.cpp
   src/ServerLlama.cpp
   src/Sintetizzatore.cpp
@@ -57,7 +60,7 @@ add_library(leggibot_core STATIC
   src/Verificatore.cpp)
 target_include_directories(leggibot_core PUBLIC src)
 target_link_libraries(leggibot_core PUBLIC
-  Poco::Foundation Poco::JSON Poco::Util Poco::Net ${LEGGIBOT_TLS} SQLite::SQLite3)
+  Poco::Foundation Poco::XML Poco::JSON Poco::Util Poco::Net ${LEGGIBOT_TLS} SQLite::SQLite3)
 if(WIN32)
   target_compile_definitions(leggibot_core PUBLIC LEGGIBOT_TLS_WINDOWS NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
@@ -95,6 +98,7 @@ if(LEGGIBOT_FLTK_AB)
     src/ui/main_ui.cpp
     src/ui/FinestraPrincipale.cpp
     src/ui/PaginaCalendario.cpp
+    src/ui/PaginaGazzetta.cpp
     src/ui/PaginaImpostazioni.cpp
     src/ui/Tema.cpp
     ${LEGGIBOT_ICONA})
@@ -116,6 +120,7 @@ add_executable(leggibot_test
   tests/test_main.cpp
   tests/test_calendario.cpp
   tests/test_fonte.cpp
+  tests/test_gazzetta.cpp
   tests/test_motore.cpp
   tests/test_rete.cpp
   tests/test_server.cpp
