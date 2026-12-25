@@ -23,8 +23,10 @@ class PaginaGazzetta : public Fl_Group {
 public:
     struct Azioni {
         std::function<const Configurazione*()> configurazione;  // nullptr se manca o non è valida
-        std::function<void(const std::vector<std::string>&)> scegliSerie;
+        // Serie da leggere e, tra queste, da inviare su Telegram.
+        std::function<void(const std::vector<std::string>&, const std::vector<std::string>&)> scegliSerie;
         std::function<void()> scarica;
+        std::function<void(int)> invia;  // riceve quanti atti sono in attesa
         std::function<bool(const std::string&)> riassunta;  // il codice è tra le leggi raccolte
         std::function<void(const std::string&)> apri;       // lo mostra nella pagina Leggi
         std::function<void(const std::string&)> errore;
@@ -35,6 +37,7 @@ public:
     void aggiornaColori();
 
 private:
+    void salvaScelte(Fl_Widget* cambiata);
     void mostraScelta();
     void azzera();
 
@@ -42,10 +45,11 @@ private:
     bool occupata_ = false;
     std::vector<VoceGazzetta> voci_;
     std::vector<std::string> tipi_;
-    std::vector<Fl_Check_Button*> serie_;
+    int inAttesa_ = 0;
+    std::vector<Fl_Check_Button*> serie_, telegram_;
     Fl_Box *riepilogo_, *fonte_;
     Fl_Choice *filtroSerie_, *filtroTipo_, *filtroRegione_;
-    Fl_Button *scarica_, *testoUfficiale_, *riassunto_;
+    Fl_Button *scarica_, *invia_, *testoUfficiale_, *riassunto_;
     TabellaGazzetta* tabella_;
     Fl_Text_Buffer testo_, stile_;
     Fl_Text_Display* dettaglio_;

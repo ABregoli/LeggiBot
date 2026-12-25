@@ -46,6 +46,7 @@ add_library(leggibot_core STATIC
   src/DivisoreTesto.cpp
   src/FonteGazzetta.cpp
   src/FonteNormattiva.cpp
+  src/InvioGazzetta.cpp
   src/IstanzaUnica.cpp
   src/Messaggi.cpp
   src/Motore.cpp

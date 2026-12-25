@@ -70,7 +70,9 @@ private:
 
     void chiedi(const std::vector<std::string>& opzioni, bool serveIa);
     void esegui(const std::vector<std::string>& opzioni);
+    bool puoInviare();  // canale e token presenti, altrimenti lo spiega
     void invia();
+    void inviaGazzetta(int inAttesa);
     void chiudi();
 
     std::filesystem::path cartella_, config_;

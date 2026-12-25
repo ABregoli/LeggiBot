@@ -6,6 +6,8 @@
 #include "Aiuti.h"
 #include "Configurazione.h"
 #include "FonteGazzetta.h"
+#include "InvioGazzetta.h"
+#include "Messaggi.h"
 #include "Testo.h"
 
 using namespace prove;
@@ -155,7 +157,7 @@ TEST_CASE("gazzetta: un database della versione precedente si aggiorna senza per
     }
     sqlite3* s = nullptr;
     REQUIRE(sqlite3_open(versoUtf8(file).c_str(), &s) == SQLITE_OK);
-    REQUIRE(sqlite3_exec(s, "DROP TABLE regione_gazzetta; DROP TABLE voce_gazzetta; DROP TABLE numero_gazzetta;"
+    REQUIRE(sqlite3_exec(s, "DROP TABLE coda_gazzetta; DROP TABLE regione_gazzetta; DROP TABLE voce_gazzetta; DROP TABLE numero_gazzetta;"
                             "PRAGMA user_version=1", nullptr, nullptr, nullptr) == SQLITE_OK);
     sqlite3_close(s);
 
@@ -172,10 +174,100 @@ TEST_CASE("gazzetta: serie scelte in config.json") {
     const auto file = c.percorso / "config.json";
     std::ofstream(file) << R"({"canale":"@prova","altro":7})";
     CHECK(leggiConfigurazione(file).serieGazzetta.empty());
-    salvaSerieGazzetta(file, {"SG", "S3"});
+    salvaSerieGazzetta(file, {"SG", "S3"}, {"S3", "S4"});
     const auto conf = leggiConfigurazione(file);
     CHECK(conf.serieGazzetta == std::vector<std::string>{"SG", "S3"});
+    CHECK(conf.gazzettaSuTelegram == std::vector<std::string>{"S3"});  // S4 non viene letta
     CHECK(conf.canale == "@prova");
     std::ofstream(file) << R"({"canale":"@prova","gazzetta":{"serie":["XX"]}})";
     CHECK_THROWS_AS(leggiConfigurazione(file), ErroreConfigurazione);
+}
+
+TEST_CASE("gazzetta: su Telegram solo gli atti nuovi delle serie scelte") {
+    Cartella c;
+    Archivio db(c.percorso / "l.db");
+    Configurazione conf;
+    CanaleFinto canale;
+    const auto numero = [](const std::string& serie, const std::string& voci, const char* n) {
+        return FonteGazzetta::interpreta(serie, feed(serie, voci, n));
+    };
+    // Già scaricato quando la serie non era scelta: non parte nemmeno dopo.
+    const auto vecchia = voce("REGIONE LAZIO - LEGGE REGIONALE 1 aprile 2026, n. 3", "Vecchia.", "26R00001", "S3");
+    db.aggiungiGazzetta(numero("S3", vecchia, "49"));
+    conf.gazzettaSuTelegram = {"S3", "SG"};
+    db.aggiungiGazzetta(
+        numero("S3", vecchia + voce("REGIONE PIEMONTE - LEGGE REGIONALE 2 aprile 2026, n. 4", "A &amp; b.", "26R00002", "S3"),
+               "49"),
+        true);
+    // Le leggi dello Stato arrivano già da Normattiva.
+    db.aggiungiGazzetta(numero("SG", voce("LEGGE 18 dicembre 2026, n. 234", "Legge.", "26G00001", "SG"), "299"), true);
+    CHECK(db.contaGazzettaDaInviare() == 1);
+
+    canale.diProva = true;
+    CHECK(inviaGazzetta(conf, db, canale).inviati == 0);
+    CHECK(canale.messaggi.size() == 1);
+    CHECK(db.contaGazzettaDaInviare() == 1);  // la prova non consuma nulla
+    canale.messaggi.clear();
+    canale.diProva = false;
+
+    canale.guasto = [](const std::string&) { throw ErroreTemporaneo("rete"); };
+    CHECK(inviaGazzetta(conf, db, canale).problemi);
+    CHECK(db.contaGazzettaDaInviare() == 1);
+    canale.guasto = nullptr;
+    CHECK(inviaGazzetta(conf, db, canale).inviati == 1);
+    REQUIRE(canale.messaggi.size() == 1);
+    CHECK(canale.messaggi[0].rfind("#Regioni #LeggeRegionale #Piemonte\n", 0) == 0);
+    CHECK(testo::contiene(canale.messaggi[0], "A &amp; b."));
+    CHECK(testo::contiene(canale.messaggi[0], "senza riassunto"));
+    CHECK(inviaGazzetta(conf, db, canale).inviati == 0);
+
+    // Serie tolta con atti in attesa: riattivandola non partono.
+    db.aggiungiGazzetta(numero("S3", voce("REGIONE LAZIO - AVVISO", "Altra.", "26R00003", "S3"), "50"), true);
+    conf.gazzettaSuTelegram = {"SG"};
+    inviaGazzetta(conf, db, canale);
+    CHECK(db.contaGazzettaDaInviare() == 0);
+    CHECK(canale.messaggi.size() == 1);
+}
+
+TEST_CASE("gazzetta: molti atti in pochi messaggi, un rifiuto non blocca gli altri") {
+    Cartella c;
+    Archivio db(c.percorso / "l.db");
+    Configurazione conf;
+    conf.gazzettaSuTelegram = {"S4"};
+    std::string voci;
+    for (int i = 100; i < 174; ++i)
+        voci += voce(std::string(i % 2 ? "COMUNE DI TORINO" : "COMUNE DI TERNI") + " - CONCORSO (scad. 6 gennaio 2027)",
+                     std::string(300, 'x'), "26E00" + std::to_string(i), "S4");
+    db.aggiungiGazzetta(FonteGazzetta::interpreta("S4", feed("S4", voci)), true);
+    CanaleFinto canale;
+    int n = 0;
+    canale.guasto = [&](const std::string&) {
+        if (++n == 2) throw ErroreDati("rifiutato");
+    };
+    const auto e = inviaGazzetta(conf, db, canale);
+    CHECK(e.problemi);
+    CHECK(e.inviati < 74);
+    CHECK(canale.messaggi.size() < 10);
+    for (const auto& m : canale.messaggi) {
+        CHECK(messaggi::lunghezzaVisibile(m) <= messaggi::LIMITE_TELEGRAM);
+        CHECK(testo::contiene(m, "#Concorsi\n<b>Gazzetta Ufficiale, Concorsi ed Esami n. 49 del 19/12/2026: 74 atti</b>"));
+    }
+    CHECK(testo::contiene(canale.messaggi.front(), "#Concorso #Piemonte"));
+    CHECK(db.contaGazzettaDaInviare() == 0);
+}
+
+TEST_CASE("gazzetta: nelle inserzioni niente nomi di persone") {
+    auto v = una("P2", "TRIBUNALE DI ROMA", "Nomina curatore eredita' giacente di Mario Esempio");
+    auto m = messaggi::voceGazzetta(v);
+    CHECK_FALSE(testo::contiene(m, "Mario"));
+    CHECK(testo::contiene(m, "TRIBUNALE DI ROMA - EREDITA' GIACENTE"));
+    CHECK(testo::contiene(m, v.link));
+    v = una("P2", "EREDITA' DI ESEMPIO MARIO", "Avviso per Mario Esempio");
+    CHECK_FALSE(testo::contiene(messaggi::voceGazzetta(v), "ESEMPIO"));
+    NumeroGazzetta n{"P2", v.data, v.numero, {v}};
+    CHECK_FALSE(testo::contiene(messaggi::riepiloghiGazzetta(n).at(0).html, "ESEMPIO"));
+
+    // Voci corte: entrerebbero in un messaggio, ma Telegram ignorerebbe i link oltre il centesimo.
+    n.voci.assign(80, una("P2", "TRIBUNALE DI ROMA", "Ammortamento"));
+    CHECK(messaggi::riepiloghiGazzetta(n).size() == 2);
 }

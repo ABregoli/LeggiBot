@@ -73,7 +73,12 @@ public:
         int nuove = 0;
         int numeriSaltati = 0;  // usciti dall'ultima lettura e non più disponibili nel feed
     };
-    EsitoGazzetta aggiungiGazzetta(const NumeroGazzetta& n);
+    // "daInviare": gli atti nuovi si mettono in attesa per Telegram. Quelli già presenti non partono mai.
+    EsitoGazzetta aggiungiGazzetta(const NumeroGazzetta& n, bool daInviare = false);
+    std::vector<VoceGazzetta> gazzettaDaInviare(const std::string& serie) const;  // dalla più vecchia
+    int contaGazzettaDaInviare() const;
+    void segnaGazzetta(const std::string& serie, const std::vector<std::string>& codici, const std::string& stato);
+    void annullaCodaGazzetta(const std::vector<std::string>& serieAttive);  // toglie le attese delle altre serie
     std::vector<VoceGazzetta> gazzetta(const FiltroGazzetta& f, int massimo) const;  // dalla più recente
     std::vector<std::string> tipiGazzetta(const std::string& serie) const;
 
@@ -81,6 +86,7 @@ private:
     void esegui(const char* sql) const;
     void creaSchema();
     void aggiungiTabelleGazzetta(const std::filesystem::path& file);
+    void aggiungiCodaGazzetta();
     sqlite3* db_ = nullptr;
 };
 

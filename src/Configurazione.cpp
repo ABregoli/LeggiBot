@@ -153,15 +153,25 @@ Configurazione leggiConfigurazione(const std::filesystem::path& file) {
     c.urlCluster = indirizzoCluster(c.urlCluster);
     while (!c.urlModello.empty() && c.urlModello.back() == '/') c.urlModello.pop_back();
 
-    if (const auto g = o->getObject("gazzetta"))
-        if (const auto l = g->getArray("serie"))
-            for (std::size_t i = 0; i < l->size(); ++i) {
+    if (const auto g = o->getObject("gazzetta")) {
+        const auto leggi = [&](const char* campo) {
+            std::vector<std::string> r;
+            const auto l = g->getArray(campo);
+            for (std::size_t i = 0; l && i < l->size(); ++i) {
                 const auto s = l->getElement<std::string>(static_cast<unsigned>(i));
                 const auto& note = serieGazzetta();
                 if (std::none_of(note.begin(), note.end(), [&](const auto& x) { return s == x.sigla; }))
                     throw ErroreConfigurazione("config.json: serie della Gazzetta sconosciuta: " + s);
-                c.serieGazzetta.push_back(s);
+                if (std::find(r.begin(), r.end(), s) == r.end()) r.push_back(s);
             }
+            return r;
+        };
+        c.serieGazzetta = leggi("serie");
+        // Si può inviare solo ciò che si legge.
+        for (const auto& s : leggi("telegram"))
+            if (std::find(c.serieGazzetta.begin(), c.serieGazzetta.end(), s) != c.serieGazzetta.end())
+                c.gazzettaSuTelegram.push_back(s);
+    }
 
     if (const auto g = o->getObject("giorni")) {
         c.giorniPrimoAvvio = limitato(g, "primo_avvio", c.giorniPrimoAvvio, 1, 365);
@@ -211,13 +221,18 @@ void scrivi(const std::filesystem::path& file, const json::Oggetto::Ptr& o) {
 
 }  // namespace
 
-void salvaSerieGazzetta(const std::filesystem::path& file, const std::vector<std::string>& serie) {
+void salvaSerieGazzetta(const std::filesystem::path& file, const std::vector<std::string>& serie,
+                         const std::vector<std::string>& telegram) {
     json::Oggetto::Ptr o = apri(file);
     auto g = o->getObject("gazzetta");
     if (!g) g = new json::Oggetto(Poco::JSON_PRESERVE_KEY_ORDER);
-    json::Lista::Ptr l = new json::Lista;
-    for (const auto& s : serie) l->add(s);
-    g->set("serie", l);
+    const auto lista = [](const std::vector<std::string>& v) {
+        json::Lista::Ptr l = new json::Lista;
+        for (const auto& s : v) l->add(s);
+        return l;
+    };
+    g->set("serie", lista(serie));
+    g->set("telegram", lista(telegram));
     o->set("gazzetta", g);
     scrivi(file, o);
 }

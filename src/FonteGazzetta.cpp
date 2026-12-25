@@ -88,13 +88,13 @@ std::string tipoDaOggetto(const std::string& oggetto) {
 
 const std::vector<SerieGazzetta>& serieGazzetta() {
     static const std::vector<SerieGazzetta> s{
-        {"SG", "Serie Generale", "Generale"},
-        {"S1", "Corte Costituzionale", "Corte Cost."},
-        {"S2", "Unione Europea", "Unione Europea"},
-        {"S3", "Regioni", "Regioni"},
-        {"S4", "Concorsi ed Esami", "Concorsi"},
-        {"S5", "Contratti Pubblici", "Contratti"},
-        {"P2", "Foglio delle inserzioni", "Inserzioni"},
+        {"SG", "Serie Generale", "Generale", "#SerieGenerale"},
+        {"S1", "Corte Costituzionale", "Corte Cost.", "#CorteCostituzionale"},
+        {"S2", "Unione Europea", "Unione Europea", "#UnioneEuropea"},
+        {"S3", "Regioni", "Regioni", "#Regioni"},
+        {"S4", "Concorsi ed Esami", "Concorsi", "#Concorsi"},
+        {"S5", "Contratti Pubblici", "Contratti", "#ContrattiPubblici"},
+        {"P2", "Foglio delle inserzioni", "Inserzioni", "#Inserzioni"},
     };
     return s;
 }

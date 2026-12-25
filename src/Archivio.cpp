@@ -1,5 +1,6 @@
 #include "Archivio.h"
 
+#include <algorithm>
 #include <sqlite3.h>
 
 #include <stdexcept>
@@ -134,6 +135,7 @@ Archivio::Archivio(const std::filesystem::path& file) {
         esegui("PRAGMA foreign_keys = ON");
         creaSchema();
         aggiungiTabelleGazzetta(file);
+        aggiungiCodaGazzetta();
     } catch (...) {
         sqlite3_close(db_);
         throw;
@@ -151,8 +153,8 @@ void Archivio::creaSchema() {
     v.riga();
     const auto versione = v.intero(0);
     v.esegui();
-    if (versione == 1 || versione == 2) return;
-    if (versione > 2) throw std::runtime_error("database creato da una versione più recente di LeggiBot");
+    if (versione >= 1 && versione <= 3) return;
+    if (versione > 3) throw std::runtime_error("database creato da una versione più recente di LeggiBot");
 
     Transazione t(db_);
     esegui(R"sql(
@@ -235,6 +237,40 @@ void Archivio::creaSchema() {
     t.conferma();
 }
 
+namespace {
+
+constexpr const char* SELEZIONE_GAZZETTA =
+    "SELECT v.serie,v.codice,v.data,v.numero,v.ente,v.tipo,v.estremi,v.oggetto,v.link,v.origine_regione,"
+    "(SELECT group_concat(regione,'|') FROM regione_gazzetta r WHERE r.serie=v.serie AND r.codice=v.codice) "
+    "FROM voce_gazzetta v ";
+
+std::vector<VoceGazzetta> leggiVoci(Comando& c) {
+    std::vector<VoceGazzetta> tutte;
+    while (c.riga()) {
+        VoceGazzetta v;
+        v.serie = c.testo(0);
+        v.codice = c.testo(1);
+        v.data = c.testo(2);
+        v.numero = static_cast<int>(c.intero(3));
+        v.ente = c.testo(4);
+        v.tipo = c.testo(5);
+        v.estremi = c.testo(6);
+        v.oggetto = c.testo(7);
+        v.link = c.testo(8);
+        const auto o = c.testo(9);
+        v.regione.origine = o == "ente"      ? regioni::Origine::Ente
+                            : o == "sede"    ? regioni::Origine::Sede
+                            : o == "oggetto" ? regioni::Origine::Oggetto
+                                             : regioni::Origine::Nessuna;
+        std::istringstream nomi(c.testo(10));
+        for (std::string r; std::getline(nomi, r, '|');) v.regione.regioni.push_back(r);
+        tutte.push_back(std::move(v));
+    }
+    return tutte;
+}
+
+}  // namespace
+
 // Versione 2 del database: aggiunge tabelle senza toccare quelle esistenti.
 void Archivio::aggiungiTabelleGazzetta(const std::filesystem::path& file) {
     const auto versione = [&] {
@@ -285,7 +321,59 @@ void Archivio::aggiungiTabelleGazzetta(const std::filesystem::path& file) {
     t.conferma();
 }
 
-Archivio::EsitoGazzetta Archivio::aggiungiGazzetta(const NumeroGazzetta& n) {
+// Versione 3: atti della Gazzetta in attesa di Telegram.
+void Archivio::aggiungiCodaGazzetta() {
+    const auto versione = [&] {
+        Comando v(db_, "PRAGMA user_version");
+        v.riga();
+        return v.intero(0);
+    };
+    if (versione() >= 3) return;
+    Transazione t(db_);
+    if (versione() >= 3) return;  // nel frattempo ci ha pensato un altro processo
+    esegui(R"sql(
+        CREATE TABLE coda_gazzetta (
+            serie  TEXT NOT NULL,
+            codice TEXT NOT NULL,
+            stato  TEXT NOT NULL CHECK (stato IN ('attesa','inviata','errore')),
+            PRIMARY KEY (serie, codice),
+            FOREIGN KEY (serie, codice) REFERENCES voce_gazzetta (serie, codice) ON DELETE CASCADE
+        );
+        PRAGMA user_version = 3;
+    )sql");
+    t.conferma();
+}
+
+std::vector<VoceGazzetta> Archivio::gazzettaDaInviare(const std::string& serie) const {
+    Comando c(db_, (std::string(SELEZIONE_GAZZETTA) +
+                    "JOIN coda_gazzetta q ON q.serie=v.serie AND q.codice=v.codice "
+                    "WHERE q.stato='attesa' AND v.serie=? ORDER BY v.data,v.numero,v.rowid").c_str());
+    c.con(serie);
+    return leggiVoci(c);
+}
+
+int Archivio::contaGazzettaDaInviare() const {
+    Comando c(db_, "SELECT count(*) FROM coda_gazzetta WHERE stato='attesa'");
+    c.riga();
+    return static_cast<int>(c.intero(0));
+}
+
+void Archivio::segnaGazzetta(const std::string& serie, const std::vector<std::string>& codici,
+                             const std::string& stato) {
+    Transazione t(db_);
+    for (const auto& codice : codici)
+        Comando(db_, "UPDATE coda_gazzetta SET stato=? WHERE serie=? AND codice=?")
+            .con(stato).con(serie).con(codice).esegui();
+    t.conferma();
+}
+
+void Archivio::annullaCodaGazzetta(const std::vector<std::string>& serieAttive) {
+    for (const auto& s : serieGazzetta())
+        if (std::find(serieAttive.begin(), serieAttive.end(), s.sigla) == serieAttive.end())
+            Comando(db_, "DELETE FROM coda_gazzetta WHERE stato='attesa' AND serie=?").con(s.sigla).esegui();
+}
+
+Archivio::EsitoGazzetta Archivio::aggiungiGazzetta(const NumeroGazzetta& n, bool daInviare) {
     EsitoGazzetta esito;
     const long long anno = std::stoi(n.data.substr(0, 4));
     Transazione t(db_);
@@ -309,6 +397,12 @@ Archivio::EsitoGazzetta Archivio::aggiungiGazzetta(const NumeroGazzetta& n) {
             .con(v.estremi).con(v.oggetto).con(v.link).con(origine).con(ora).esegui();
         if (sqlite3_changes(db_) == 0) continue;
         ++esito.nuove;
+        // Leggi, decreti-legge e decreti legislativi arrivano da Normattiva, con il riassunto.
+        const bool giaTraLeLeggi =
+            v.serie == "SG" && (v.tipo == "LEGGE" || v.tipo == "DECRETO-LEGGE" || v.tipo == "DECRETO LEGISLATIVO");
+        if (daInviare && !giaTraLeLeggi)
+            Comando(db_, "INSERT INTO coda_gazzetta (serie,codice,stato) VALUES (?,?,'attesa')")
+                .con(v.serie).con(v.codice).esegui();
         for (const auto& r : v.regione.regioni)
             Comando(db_, "INSERT OR IGNORE INTO regione_gazzetta (serie,codice,regione) VALUES (?,?,?)")
                 .con(v.serie).con(v.codice).con(r).esegui();
@@ -319,35 +413,13 @@ Archivio::EsitoGazzetta Archivio::aggiungiGazzetta(const NumeroGazzetta& n) {
 
 std::vector<VoceGazzetta> Archivio::gazzetta(const FiltroGazzetta& f, int massimo) const {
     // I filtri vuoti valgono sempre; "?" cerca gli atti senza regione.
-    Comando c(db_,
-              "SELECT serie,codice,data,numero,ente,tipo,estremi,oggetto,link,origine_regione,"
-              "(SELECT group_concat(regione,'|') FROM regione_gazzetta r WHERE r.serie=v.serie AND r.codice=v.codice) "
-              "FROM voce_gazzetta v WHERE (?1='' OR serie=?1) AND (?2='' OR tipo=?2) AND (?3='' "
-              "OR (?3='?' AND origine_regione='') OR EXISTS (SELECT 1 FROM regione_gazzetta r "
-              "WHERE r.serie=v.serie AND r.codice=v.codice AND r.regione=?3)) ORDER BY data DESC,rowid LIMIT ?4");
+    Comando c(db_, (std::string(SELEZIONE_GAZZETTA) +
+                    "WHERE (?1='' OR v.serie=?1) AND (?2='' OR v.tipo=?2) AND (?3='' "
+                    "OR (?3='?' AND v.origine_regione='') OR EXISTS (SELECT 1 FROM regione_gazzetta r "
+                    "WHERE r.serie=v.serie AND r.codice=v.codice AND r.regione=?3)) "
+                    "ORDER BY v.data DESC,v.rowid LIMIT ?4").c_str());
     c.con(f.serie).con(f.tipo).con(f.regione).con(static_cast<long long>(massimo));
-    std::vector<VoceGazzetta> tutte;
-    while (c.riga()) {
-        VoceGazzetta v;
-        v.serie = c.testo(0);
-        v.codice = c.testo(1);
-        v.data = c.testo(2);
-        v.numero = static_cast<int>(c.intero(3));
-        v.ente = c.testo(4);
-        v.tipo = c.testo(5);
-        v.estremi = c.testo(6);
-        v.oggetto = c.testo(7);
-        v.link = c.testo(8);
-        const auto o = c.testo(9);
-        v.regione.origine = o == "ente"      ? regioni::Origine::Ente
-                            : o == "sede"    ? regioni::Origine::Sede
-                            : o == "oggetto" ? regioni::Origine::Oggetto
-                                             : regioni::Origine::Nessuna;
-        std::istringstream nomi(c.testo(10));
-        for (std::string r; std::getline(nomi, r, '|');) v.regione.regioni.push_back(r);
-        tutte.push_back(std::move(v));
-    }
-    return tutte;
+    return leggiVoci(c);
 }
 
 std::vector<std::string> Archivio::tipiGazzetta(const std::string& serie) const {

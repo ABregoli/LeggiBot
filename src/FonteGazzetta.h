@@ -30,7 +30,7 @@ struct NumeroGazzetta {
 };
 
 struct SerieGazzetta {
-    const char *sigla, *nome, *breve;
+    const char *sigla, *nome, *breve, *hashtag;
 };
 const std::vector<SerieGazzetta>& serieGazzetta();
 std::string nomeSerie(const std::string& sigla);

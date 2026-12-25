@@ -27,6 +27,8 @@ struct Configurazione {
 
     // Serie della Gazzetta Ufficiale di cui leggere il sommario (es. "SG"). Vuoto: nessuna.
     std::vector<std::string> serieGazzetta;
+    // Tra quelle, le serie i cui atti nuovi vanno anche su Telegram.
+    std::vector<std::string> gazzettaSuTelegram;
 
     int giorniPrimoAvvio = 7;
     int giorniRicontrollo = 3;
@@ -71,8 +73,9 @@ struct Impostazioni {
 // Aggiorna solo questi campi e lascia intatti gli altri. Crea il file se manca.
 void salvaImpostazioni(const std::filesystem::path& file, const Impostazioni& i);
 
-// Come sopra, solo per l'elenco delle serie della Gazzetta.
-void salvaSerieGazzetta(const std::filesystem::path& file, const std::vector<std::string>& serie);
+// Come sopra, solo per le scelte sulle serie della Gazzetta.
+void salvaSerieGazzetta(const std::filesystem::path& file, const std::vector<std::string>& serie,
+                         const std::vector<std::string>& telegram);
 
 std::string versoUtf8(const std::filesystem::path& p);
 std::filesystem::path daUtf8(const std::string& s);

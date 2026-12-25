@@ -11,6 +11,7 @@
 #include "Errori.h"
 #include "FonteGazzetta.h"
 #include "FonteNormattiva.h"
+#include "InvioGazzetta.h"
 #include "IstanzaUnica.h"
 #include "Messaggi.h"
 #include "Motore.h"
@@ -37,6 +38,7 @@ Uso: LeggiBot [opzioni]
   --prova             come sopra, ma stampa i messaggi a schermo senza inviarli
   --solo-raccolta     scarica gli atti nel database e si ferma
   --gazzetta          legge solo i sommari della Gazzetta Ufficiale scelti in config.json
+  --invia-gazzetta    come sopra, poi invia su Telegram gli atti nuovi delle serie scelte
   --hashtag           stampa l'elenco degli hashtag, da fissare in alto nel canale
   --stato             mostra la situazione del database
   --verifica          controlla Normattiva, IA e Telegram senza inviare nulla
@@ -48,7 +50,7 @@ la chiave di clusterAI (solo se la chiede) in LEGGIBOT_CHIAVE_IA.
 )";
 
 struct Opzioni {
-    bool prova = false, soloRaccolta = false, gazzetta = false, hashtag = false, stato = false, verifica = false, aiuto = false;
+    bool prova = false, soloRaccolta = false, gazzetta = false, inviaGazzetta = false, hashtag = false, stato = false, verifica = false, aiuto = false;
     bool avanzamento = false;  // usata dall'interfaccia grafica
     std::filesystem::path config;
 };
@@ -61,6 +63,7 @@ Opzioni leggiOpzioni(const std::vector<std::string>& argomenti, const std::files
         if (a == "--prova") o.prova = true;
         else if (a == "--solo-raccolta") o.soloRaccolta = true;
         else if (a == "--gazzetta") o.gazzetta = true;
+        else if (a == "--invia-gazzetta") o.inviaGazzetta = true;
         else if (a == "--hashtag") o.hashtag = true;
         else if (a == "--stato") o.stato = true;
         else if (a == "--verifica") o.verifica = true;
@@ -98,7 +101,8 @@ bool leggiGazzetta(const Configurazione& c, IClientHttp& http, Archivio& db) {
         const std::string nome = "Gazzetta Ufficiale, " + nomeSerie(serie);
         try {
             const auto n = fonte.scarica(serie);
-            const auto e = db.aggiungiGazzetta(n);
+            const auto e = db.aggiungiGazzetta(
+                n, std::find(c.gazzettaSuTelegram.begin(), c.gazzettaSuTelegram.end(), serie) != c.gazzettaSuTelegram.end());
             registro::info(nome + " n. " + std::to_string(n.numero) + " del " + date::italiana(n.data) + ": " +
                            std::to_string(e.nuove) + " atti nuovi");
             if (e.numeriSaltati > 0)
@@ -180,6 +184,7 @@ int esegui(const std::vector<std::string>& argomenti, const std::filesystem::pat
         return OK;
     }
 
+    db.annullaCodaGazzetta(c.gazzettaSuTelegram);  // serie tolte dalla scelta: niente arretrati se tornano
     if (o.gazzetta) {
         if (c.serieGazzetta.empty()) throw ErroreConfigurazione("scegli almeno una serie della Gazzetta Ufficiale");
         return leggiGazzetta(c, http, db) ? OK : PROBLEMI;
@@ -199,6 +204,16 @@ int esegui(const std::vector<std::string>& argomenti, const std::filesystem::pat
     PubblicatoreTelegram telegram(http, token, c.canale, tentativi, pausaReale);
     PubblicatoreSchermo schermo(std::cout);
     IPubblicatore& canale = o.prova ? static_cast<IPubblicatore&>(schermo) : telegram;
+
+    if (o.inviaGazzetta) {
+        if (c.gazzettaSuTelegram.empty()) throw ErroreConfigurazione("scegli almeno una serie da inviare su Telegram");
+        const bool lette = leggiGazzetta(c, http, db);
+        const auto e = inviaGazzetta(c, db, canale);
+        registro::info("Fine: " + (e.inviati > 0 || o.prova || e.problemi
+                                       ? std::to_string(e.inviati) + " atti della Gazzetta inviati"
+                                       : std::string("nessun atto nuovo, quelli già scaricati non vengono inviati")));
+        return lette && !e.problemi ? OK : PROBLEMI;
+    }
 
     registro::info(o.prova ? "Avvio in modalità di prova" : "Avvio");
     Motore motore(c, fonte, db, ia, canale);
@@ -224,6 +239,11 @@ int esegui(const std::vector<std::string>& argomenti, const std::filesystem::pat
     else
         r = motore.esegui(date::oggiLocale());
     if (!c.serieGazzetta.empty() && !leggiGazzetta(c, http, db)) r.problemi = true;
+    if (!o.soloRaccolta && !c.gazzettaSuTelegram.empty()) {
+        const auto e = inviaGazzetta(c, db, canale);
+        r.inviati += e.inviati;
+        r.problemi = r.problemi || e.problemi;
+    }
     registro::info("Fine: " + std::to_string(r.nuovi) + " nuovi, " + std::to_string(r.riassunti) + " riassunti, " +
                    std::to_string(r.inviati) + " inviati" + (r.problemi ? ", con problemi" : ""));
     return r.problemi ? PROBLEMI : OK;

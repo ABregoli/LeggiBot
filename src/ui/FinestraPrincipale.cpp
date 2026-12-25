@@ -233,9 +233,9 @@ FinestraPrincipale::FinestraPrincipale(std::filesystem::path cartella)
     auto* leggi = creaPaginaLeggi(x, Y, larga, h() - Y);
     PaginaGazzetta::Azioni azioni;
     azioni.configurazione = [this] { return conf_ ? &*conf_ : nullptr; };
-    azioni.scegliSerie = [this](const std::vector<std::string>& serie) {
+    azioni.scegliSerie = [this](const std::vector<std::string>& serie, const std::vector<std::string>& telegram) {
         try {
-            salvaSerieGazzetta(config_, serie);
+            salvaSerieGazzetta(config_, serie, telegram);
         } catch (const std::exception& e) {
             scrivi(e.what());
             avvisa(AB_Toast::FAILURE, "Scelta non salvata", e.what());
@@ -243,6 +243,7 @@ FinestraPrincipale::FinestraPrincipale(std::filesystem::path cartella)
         ricarica();
     };
     azioni.scarica = [this] { chiedi({"--gazzetta"}, false); };
+    azioni.invia = [this](int inAttesa) { inviaGazzetta(inAttesa); };
     azioni.riassunta = [this](const std::string& c) {
         return std::find(codici_.begin(), codici_.end(), c) != codici_.end();
     };
@@ -981,22 +982,38 @@ void FinestraPrincipale::esegui(const std::vector<std::string>& opzioni) {
     aggiornaComandi();
 }
 
-void FinestraPrincipale::invia() {
-    if (!conf_) return;
+bool FinestraPrincipale::puoInviare() {
+    if (!conf_) return false;
     if (conf_->canale.empty() || conf_->canale == "@il_mio_canale") {
         vaiA(voceImpostazioni_);
         AB_Toast::notify(AB_Toast::WARNING, "Manca il canale", "Scrivi prima il tuo canale Telegram e salva.", 8);
-        return;
+        return false;
     }
     const auto token = leggiToken();
     if (token.empty())
-        return fl_alert("Non trovo la variabile d'ambiente LEGGIBOT_TOKEN.\n"
-                        "Creala tra le variabili dell'utente, con questo nome esatto e il token del bot come valore.");
-    if (!tokenValido(token))
-        return fl_alert("Il valore di LEGGIBOT_TOKEN non sembra un token.\n"
-                        "Copialo da BotFather per intero: numeri, due punti, poi lettere e numeri.");
-    if (fl_choice("Le nuove leggi verranno pubblicate su %s, visibili a tutti gli iscritti. Continuare?", "Annulla",
-                  "Pubblica", nullptr, conf_->canale.c_str()) == 1)
+        fl_alert("Non trovo la variabile d'ambiente LEGGIBOT_TOKEN.\n"
+                 "Creala tra le variabili dell'utente, con questo nome esatto e il token del bot come valore.");
+    else if (!tokenValido(token))
+        fl_alert("Il valore di LEGGIBOT_TOKEN non sembra un token.\n"
+                 "Copialo da BotFather per intero: numeri, due punti, poi lettere e numeri.");
+    else return true;
+    return false;
+}
+
+void FinestraPrincipale::inviaGazzetta(int inAttesa) {
+    if (!puoInviare()) return;
+    const std::string quanti = inAttesa > 0 ? "\nIn attesa ce ne sono già " + std::to_string(inAttesa) + "." : "";
+    if (fl_choice("Leggo l'ultimo numero delle serie scelte e pubblico gli atti nuovi su %s,\n"
+                  "visibili a tutti gli iscritti. Quelli già scaricati prima della scelta non partono.%s\nContinuare?",
+                  "Annulla", "Pubblica", nullptr, conf_->canale.c_str(), quanti.c_str()) == 1)
+        chiedi({"--invia-gazzetta"}, false);
+}
+
+void FinestraPrincipale::invia() {
+    if (!puoInviare()) return;
+    const char* altri = conf_->gazzettaSuTelegram.empty() ? "" : " e gli atti nuovi della Gazzetta scelti";
+    if (fl_choice("Le nuove leggi%s verranno pubblicate su %s, visibili a tutti gli iscritti. Continuare?", "Annulla",
+                  "Pubblica", nullptr, altri, conf_->canale.c_str()) == 1)
         chiedi({}, true);
 }
 

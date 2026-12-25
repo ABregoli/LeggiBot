@@ -16,7 +16,8 @@
     "contesto": 8192
   },
   "gazzetta": {
-    "serie": []
+    "serie": [],
+    "telegram": []
   },
   "giorni": {
     "primo_avvio": 7,

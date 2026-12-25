@@ -89,31 +89,32 @@ PaginaGazzetta::PaginaGazzetta(int x, int y, int w, int h, Azioni azioni)
     riepilogo_->align(FL_ALIGN_RIGHT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
     y += 44;
 
-    auto* scelte = new Fl_Group(x, y, larga, 44);
+    // Due righe con le stesse serie: cosa leggere e cosa inviare anche sul canale.
+    constexpr int ALTA_SCELTE = 72;
+    auto* scelte = new Fl_Group(x, y, larga, ALTA_SCELTE);
     scelte->box(AB_UP_BOX);
     scelte->color(FL_BACKGROUND2_COLOR);
-    auto* etichetta = new Fl_Box(x + 12, y + 7, 86, 30, "Da leggere:");
-    etichetta->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-    int px = x + 102;
-    const int larghezze[] = {96, 112, 138, 90, 96, 98, 104};
-    for (std::size_t i = 0; i < serieGazzetta().size(); ++i) {
-        auto* b = new Fl_Check_Button(px, y + 7, larghezze[i], 30, serieGazzetta()[i].breve);
-        b->tooltip(serieGazzetta()[i].nome);
-        b->callback(
-            [](Fl_Widget*, void* p) {
-                auto* c = static_cast<PaginaGazzetta*>(p);
-                std::vector<std::string> scelte;
-                for (std::size_t k = 0; k < c->serie_.size(); ++k)
-                    if (c->serie_[k]->value()) scelte.push_back(serieGazzetta()[k].sigla);
-                c->azioni_.scegliSerie(scelte);
-            },
-            this);
-        serie_.push_back(b);
-        px += larghezze[i];
-    }
-    scelte->resizable(new Fl_Box(px, y, x + larga - px, 44));
+    const auto riga = [&](int ry, const char* nome, const std::string& aiuto, std::vector<Fl_Check_Button*>& caselle) {
+        auto* etichetta = new Fl_Box(x + 12, ry, 96, 28, nome);
+        etichetta->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+        int px = x + 112;
+        const int larghezze[] = {96, 112, 138, 90, 96, 98, 104};
+        for (std::size_t i = 0; i < serieGazzetta().size(); ++i) {
+            auto* b = new Fl_Check_Button(px, ry, larghezze[i], 28, serieGazzetta()[i].breve);
+            b->copy_tooltip((aiuto + serieGazzetta()[i].nome).c_str());
+            b->callback([](Fl_Widget* w, void* p) { static_cast<PaginaGazzetta*>(p)->salvaScelte(w); }, this);
+            caselle.push_back(b);
+            px += larghezze[i];
+        }
+        return px;
+    };
+    riga(y + 6, "Da leggere:", "Legge ogni volta l'ultimo numero: ", serie_);
+    const int px = riga(y + 38, "Su Telegram:", "Invia sul canale gli atti nuovi: ", telegram_);
+    telegram_.back()->tooltip("Invia sul canale gli atti nuovi: Foglio delle inserzioni.\n"
+                              "L'oggetto viene omesso, perché contiene nomi di persone private");
+    scelte->resizable(new Fl_Box(px, y, x + larga - px, ALTA_SCELTE));
     scelte->end();
-    y += 54;
+    y += ALTA_SCELTE + 10;
 
     auto* fila = new Fl_Group(x, y, larga, H);
     const auto scelta = [&](int sx, int l, const char* aiuto) {
@@ -122,9 +123,9 @@ PaginaGazzetta::PaginaGazzetta(int x, int y, int w, int h, Azioni azioni)
         c->callback([](Fl_Widget*, void* p) { static_cast<PaginaGazzetta*>(p)->carica(); }, this);
         return c;
     };
-    filtroSerie_ = scelta(x, 190, "Mostra solo una serie");
-    filtroTipo_ = scelta(x + 198, 210, "Mostra solo un tipo di atto");
-    filtroRegione_ = scelta(x + 416, 190, "Mostra solo una regione");
+    filtroSerie_ = scelta(x, 168, "Mostra solo una serie");
+    filtroTipo_ = scelta(x + 176, 176, "Mostra solo un tipo di atto");
+    filtroRegione_ = scelta(x + 360, 176, "Mostra solo una regione");
     voce(filtroSerie_, "Tutte le serie");
     for (const auto& s : serieGazzetta()) voce(filtroSerie_, s.nome);
     filtroSerie_->value(0);
@@ -134,14 +135,22 @@ PaginaGazzetta::PaginaGazzetta(int x, int y, int w, int h, Azioni azioni)
     for (const auto& r : regioni::elenco()) voce(filtroRegione_, r);
     voce(filtroRegione_, "Regione non indicata");
     filtroRegione_->value(0);
-    auto* togli = new Fl_Button(x + 614, y, 110, H, "Togli filtri");
+    auto* togli = new Fl_Button(x + 544, y, 100, H, "Togli filtri");
     togli->callback([](Fl_Widget*, void* p) { static_cast<PaginaGazzetta*>(p)->azzera(); }, this);
-    scarica_ = new Fl_Button(x + larga - 130, y, 130, H, "Scarica ora");
-    scarica_->color(FL_SELECTION_COLOR);
-    scarica_->labelcolor(FL_WHITE);
+    scarica_ = new Fl_Button(x + larga - 236, y, 100, H, "Scarica ora");
     scarica_->tooltip("Legge l'ultimo numero delle serie scelte. Non riassume e non invia nulla");
     scarica_->callback([](Fl_Widget*, void* p) { static_cast<PaginaGazzetta*>(p)->azioni_.scarica(); }, this);
-    fila->resizable(new Fl_Box(x + 726, y, larga - 726 - 132, H));
+    invia_ = new Fl_Button(x + larga - 128, y, 128, H, "Invia Telegram");
+    invia_->color(FL_SELECTION_COLOR);
+    invia_->labelcolor(FL_WHITE);
+    invia_->tooltip("Legge l'ultimo numero e pubblica sul canale gli atti nuovi delle serie scelte");
+    invia_->callback(
+        [](Fl_Widget*, void* p) {
+            auto* c = static_cast<PaginaGazzetta*>(p);
+            c->azioni_.invia(c->inAttesa_);
+        },
+        this);
+    fila->resizable(new Fl_Box(x + 646, y, larga - 646 - 238, H));
     fila->end();
     y += H + 10;
 
@@ -188,6 +197,18 @@ PaginaGazzetta::PaginaGazzetta(int x, int y, int w, int h, Azioni azioni)
         this);
 }
 
+void PaginaGazzetta::salvaScelte(Fl_Widget* cambiata) {
+    std::vector<std::string> leggere, inviare;
+    for (std::size_t i = 0; i < serie_.size(); ++i) {
+        // Per inviare una serie bisogna leggerla: le due caselle si aggiornano insieme.
+        if (cambiata == telegram_[i] && telegram_[i]->value()) serie_[i]->value(1);
+        if (!serie_[i]->value()) telegram_[i]->value(0);
+        if (serie_[i]->value()) leggere.push_back(serieGazzetta()[i].sigla);
+        if (telegram_[i]->value()) inviare.push_back(serieGazzetta()[i].sigla);
+    }
+    azioni_.scegliSerie(leggere, inviare);
+}
+
 void PaginaGazzetta::azzera() {
     filtroSerie_->value(0);
     filtroTipo_->value(0);
@@ -206,8 +227,11 @@ void PaginaGazzetta::carica() {
 
     const auto* conf = azioni_.configurazione();
     for (std::size_t i = 0; i < serie_.size(); ++i) {
-        const auto& s = conf ? conf->serieGazzetta : std::vector<std::string>{};
-        serie_[i]->value(std::find(s.begin(), s.end(), serieGazzetta()[i].sigla) != s.end());
+        const auto contiene = [&](const std::vector<std::string>& s) {
+            return std::find(s.begin(), s.end(), serieGazzetta()[i].sigla) != s.end();
+        };
+        serie_[i]->value(conf && contiene(conf->serieGazzetta));
+        telegram_[i]->value(conf && contiene(conf->gazzettaSuTelegram));
     }
     FiltroGazzetta f;
     if (filtroSerie_->value() > 0) f.serie = serieGazzetta()[static_cast<std::size_t>(filtroSerie_->value() - 1)].sigla;
@@ -215,12 +239,15 @@ void PaginaGazzetta::carica() {
     const int quante = static_cast<int>(regioni::elenco().size());
     if (r > 0) f.regione = r > quante ? "?" : regioni::elenco()[static_cast<std::size_t>(r - 1)];
     bool archivioVuoto = true;
+    inAttesa_ = 0;
     try {
         if (conf && std::filesystem::exists(conf->database)) {
             const Archivio db(conf->database);
             tipi_ = db.tipiGazzetta(f.serie);
             if (std::find(tipi_.begin(), tipi_.end(), tipo) != tipi_.end()) f.tipo = tipo;
             voci_ = db.gazzetta(f, MASSIMO_VOCI);
+            for (const auto& s : conf->gazzettaSuTelegram)
+                inAttesa_ += static_cast<int>(db.gazzettaDaInviare(s).size());
             archivioVuoto = voci_.empty() && db.gazzetta({}, 1).empty();
         }
     } catch (const std::exception& e) {
@@ -254,6 +281,7 @@ void PaginaGazzetta::carica() {
                                      : "Premi Scarica ora per leggere l'ultimo numero delle serie scelte";
     std::string t = std::to_string(voci_.size()) + (voci_.size() == 1 ? " atto" : " atti");
     if (voci_.size() == static_cast<std::size_t>(MASSIMO_VOCI)) t = "I " + t + " più recenti, usa i filtri per gli altri";
+    if (inAttesa_ > 0) t += "  ·  " + std::to_string(inAttesa_) + " da inviare";
     riepilogo_->copy_label(archivioVuoto ? "" : t.c_str());
     tabella_->value(daScegliere);
     occupata(occupata_);
@@ -264,7 +292,9 @@ void PaginaGazzetta::carica() {
 void PaginaGazzetta::occupata(bool lavoroInCorso) {
     occupata_ = lavoroInCorso;
     const auto* conf = azioni_.configurazione();
-    for (auto* b : serie_) conf ? b->activate() : b->deactivate();
+    for (const auto* righe : {&serie_, &telegram_})
+        for (auto* b : *righe) conf ? b->activate() : b->deactivate();
+    conf && !conf->gazzettaSuTelegram.empty() && !occupata_ ? invia_->activate() : invia_->deactivate();
     conf && !conf->serieGazzetta.empty() && !occupata_ ? scarica_->activate() : scarica_->deactivate();
 }
 

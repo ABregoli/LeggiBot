@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "FonteGazzetta.h"
 #include "Modelli.h"
 
 namespace leggibot::messaggi {
@@ -24,6 +25,11 @@ struct Riepilogo {
 };
 // Divide in più messaggi se serve: ogni atto sta per intero in uno solo.
 std::vector<Riepilogo> riepiloghi(const std::vector<Atto>& atti, std::size_t limite = LIMITE_TELEGRAM);
+
+// Atti della Gazzetta: titolo, oggetto e link del sommario, senza riassunto. Del Foglio delle inserzioni si
+// omettono l'oggetto e le eredità, che contengono nomi di persone private: si leggono sul sito ufficiale.
+std::string voceGazzetta(const VoceGazzetta& v);
+std::vector<Riepilogo> riepiloghiGazzetta(const NumeroGazzetta& n, std::size_t limite = LIMITE_TELEGRAM);
 
 std::string senzaTag(const std::string& html);  // testo visibile, per lo schermo e per i limiti
 std::size_t lunghezzaVisibile(const std::string& html);
