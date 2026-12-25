@@ -73,10 +73,11 @@ public:
         int nuove = 0;
         int numeriSaltati = 0;  // usciti dall'ultima lettura e non più disponibili nel feed
     };
-    // "daInviare": gli atti nuovi si mettono in attesa per Telegram. Quelli già presenti non partono mai.
+    // "daInviare": gli atti nuovi si mettono in attesa per Telegram.
     EsitoGazzetta aggiungiGazzetta(const NumeroGazzetta& n, bool daInviare = false);
-    std::vector<VoceGazzetta> gazzettaDaInviare(const std::string& serie) const;  // dalla più vecchia
-    int contaGazzettaDaInviare() const;
+    // Gli atti in attesa più quelli dell'ultimo numero non ancora inviati, anche se scaricati prima di
+    // scegliere la serie. I numeri precedenti alla scelta restano fuori. Dal più vecchio.
+    std::vector<VoceGazzetta> gazzettaDaInviare(const std::string& serie) const;
     void segnaGazzetta(const std::string& serie, const std::vector<std::string>& codici, const std::string& stato);
     void annullaCodaGazzetta(const std::vector<std::string>& serieAttive);  // toglie le attese delle altre serie
     std::vector<VoceGazzetta> gazzetta(const FiltroGazzetta& f, int massimo) const;  // dalla più recente

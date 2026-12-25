@@ -183,7 +183,7 @@ TEST_CASE("gazzetta: serie scelte in config.json") {
     CHECK_THROWS_AS(leggiConfigurazione(file), ErroreConfigurazione);
 }
 
-TEST_CASE("gazzetta: su Telegram solo gli atti nuovi delle serie scelte") {
+TEST_CASE("gazzetta: su Telegram l'ultimo numero delle serie scelte, una volta sola") {
     Cartella c;
     Archivio db(c.percorso / "l.db");
     Configurazione conf;
@@ -191,28 +191,32 @@ TEST_CASE("gazzetta: su Telegram solo gli atti nuovi delle serie scelte") {
     const auto numero = [](const std::string& serie, const std::string& voci, const char* n) {
         return FonteGazzetta::interpreta(serie, feed(serie, voci, n));
     };
-    // Già scaricato quando la serie non era scelta: non parte nemmeno dopo.
-    const auto vecchia = voce("REGIONE LAZIO - LEGGE REGIONALE 1 aprile 2026, n. 3", "Vecchia.", "26R00001", "S3");
-    db.aggiungiGazzetta(numero("S3", vecchia, "49"));
+    const auto quanti = [&](const char* serie) { return db.gazzettaDaInviare(serie).size(); };
+    // Scaricati quando la serie non era scelta: parte solo l'ultimo numero.
+    const auto lazio = voce("REGIONE LAZIO - LEGGE REGIONALE 1 aprile 2026, n. 3", "Vecchia.", "26R00001", "S3");
+    auto vecchio = numero("S3", lazio, "48");
+    vecchio.data = vecchio.voci[0].data = "2026-12-12";
+    vecchio.voci[0].numero = 48;
+    db.aggiungiGazzetta(vecchio);
+    db.aggiungiGazzetta(numero("S3", voce("REGIONE PIEMONTE - LEGGE REGIONALE 2 aprile 2026, n. 4", "A &amp; b.",
+                                          "26R00002", "S3"), "49"));
     conf.gazzettaSuTelegram = {"S3", "SG"};
-    db.aggiungiGazzetta(
-        numero("S3", vecchia + voce("REGIONE PIEMONTE - LEGGE REGIONALE 2 aprile 2026, n. 4", "A &amp; b.", "26R00002", "S3"),
-               "49"),
-        true);
-    // Le leggi dello Stato arrivano già da Normattiva.
+    CHECK(quanti("S3") == 1);
+    // Le leggi dello Stato arrivano già da Normattiva, comunque siano state scaricate.
     db.aggiungiGazzetta(numero("SG", voce("LEGGE 18 dicembre 2026, n. 234", "Legge.", "26G00001", "SG"), "299"), true);
-    CHECK(db.contaGazzettaDaInviare() == 1);
+    db.aggiungiGazzetta(numero("SG", voce("DECRETO-LEGGE 18 dicembre 2026, n. 235", "Dl.", "26G00002", "SG"), "299"));
+    CHECK(quanti("SG") == 0);
 
     canale.diProva = true;
     CHECK(inviaGazzetta(conf, db, canale).inviati == 0);
     CHECK(canale.messaggi.size() == 1);
-    CHECK(db.contaGazzettaDaInviare() == 1);  // la prova non consuma nulla
+    CHECK(quanti("S3") == 1);  // la prova non consuma nulla
     canale.messaggi.clear();
     canale.diProva = false;
 
     canale.guasto = [](const std::string&) { throw ErroreTemporaneo("rete"); };
     CHECK(inviaGazzetta(conf, db, canale).problemi);
-    CHECK(db.contaGazzettaDaInviare() == 1);
+    CHECK(quanti("S3") == 1);
     canale.guasto = nullptr;
     CHECK(inviaGazzetta(conf, db, canale).inviati == 1);
     REQUIRE(canale.messaggi.size() == 1);
@@ -221,11 +225,11 @@ TEST_CASE("gazzetta: su Telegram solo gli atti nuovi delle serie scelte") {
     CHECK(testo::contiene(canale.messaggi[0], "senza riassunto"));
     CHECK(inviaGazzetta(conf, db, canale).inviati == 0);
 
-    // Serie tolta con atti in attesa: riattivandola non partono.
-    db.aggiungiGazzetta(numero("S3", voce("REGIONE LAZIO - AVVISO", "Altra.", "26R00003", "S3"), "50"), true);
-    conf.gazzettaSuTelegram = {"SG"};
+    // Serie tolta e rimessa: ciò che è già partito non si ripete e gli arretrati non partono.
+    conf.gazzettaSuTelegram = {};
     inviaGazzetta(conf, db, canale);
-    CHECK(db.contaGazzettaDaInviare() == 0);
+    conf.gazzettaSuTelegram = {"S3"};
+    CHECK(inviaGazzetta(conf, db, canale).inviati == 0);
     CHECK(canale.messaggi.size() == 1);
 }
 
@@ -253,7 +257,7 @@ TEST_CASE("gazzetta: molti atti in pochi messaggi, un rifiuto non blocca gli alt
         CHECK(testo::contiene(m, "#Concorsi\n<b>Gazzetta Ufficiale, Concorsi ed Esami n. 49 del 19/12/2026: 74 atti</b>"));
     }
     CHECK(testo::contiene(canale.messaggi.front(), "#Concorso #Piemonte"));
-    CHECK(db.contaGazzettaDaInviare() == 0);
+    CHECK(db.gazzettaDaInviare("S4").empty());
 }
 
 TEST_CASE("gazzetta: nelle inserzioni niente nomi di persone") {

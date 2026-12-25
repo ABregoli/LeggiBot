@@ -109,8 +109,8 @@ PaginaGazzetta::PaginaGazzetta(int x, int y, int w, int h, Azioni azioni)
         return px;
     };
     riga(y + 6, "Da leggere:", "Legge ogni volta l'ultimo numero: ", serie_);
-    const int px = riga(y + 38, "Su Telegram:", "Invia sul canale gli atti nuovi: ", telegram_);
-    telegram_.back()->tooltip("Invia sul canale gli atti nuovi: Foglio delle inserzioni.\n"
+    const int px = riga(y + 38, "Su Telegram:", "Invia sul canale l'ultimo numero e poi gli atti nuovi: ", telegram_);
+    telegram_.back()->tooltip("Invia sul canale l'ultimo numero e poi gli atti nuovi: Foglio delle inserzioni.\n"
                               "L'oggetto viene omesso, perché contiene nomi di persone private");
     scelte->resizable(new Fl_Box(px, y, x + larga - px, ALTA_SCELTE));
     scelte->end();
@@ -143,7 +143,7 @@ PaginaGazzetta::PaginaGazzetta(int x, int y, int w, int h, Azioni azioni)
     invia_ = new Fl_Button(x + larga - 128, y, 128, H, "Invia Telegram");
     invia_->color(FL_SELECTION_COLOR);
     invia_->labelcolor(FL_WHITE);
-    invia_->tooltip("Legge l'ultimo numero e pubblica sul canale gli atti nuovi delle serie scelte");
+    invia_->tooltip("Legge l'ultimo numero e pubblica sul canale gli atti non ancora inviati delle serie scelte");
     invia_->callback(
         [](Fl_Widget*, void* p) {
             auto* c = static_cast<PaginaGazzetta*>(p);

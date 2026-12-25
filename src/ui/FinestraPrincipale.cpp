@@ -1002,10 +1002,10 @@ bool FinestraPrincipale::puoInviare() {
 
 void FinestraPrincipale::inviaGazzetta(int inAttesa) {
     if (!puoInviare()) return;
-    const std::string quanti = inAttesa > 0 ? "\nIn attesa ce ne sono già " + std::to_string(inAttesa) + "." : "";
-    if (fl_choice("Leggo l'ultimo numero delle serie scelte e pubblico gli atti nuovi su %s,\n"
-                  "visibili a tutti gli iscritti. Quelli già scaricati prima della scelta non partono.%s\nContinuare?",
-                  "Annulla", "Pubblica", nullptr, conf_->canale.c_str(), quanti.c_str()) == 1)
+    const std::string quanti = inAttesa > 0 ? "\nAl momento sono " + std::to_string(inAttesa) + "." : "";
+    if (fl_choice("Leggo l'ultimo numero delle serie scelte e pubblico su %s\n"
+                  "gli atti non ancora inviati, visibili a tutti gli iscritti.%s\nContinuare?",
+                  "Annulla", "Pubblica", nullptr, etichetta(conf_->canale).c_str(), quanti.c_str()) == 1)
         chiedi({"--invia-gazzetta"}, false);
 }
 
@@ -1013,7 +1013,7 @@ void FinestraPrincipale::invia() {
     if (!puoInviare()) return;
     const char* altri = conf_->gazzettaSuTelegram.empty() ? "" : " e gli atti nuovi della Gazzetta scelti";
     if (fl_choice("Le nuove leggi%s verranno pubblicate su %s, visibili a tutti gli iscritti. Continuare?", "Annulla",
-                  "Pubblica", nullptr, altri, conf_->canale.c_str()) == 1)
+                  "Pubblica", nullptr, altri, etichetta(conf_->canale).c_str()) == 1)
         chiedi({}, true);
 }
 

@@ -211,7 +211,7 @@ int esegui(const std::vector<std::string>& argomenti, const std::filesystem::pat
         const auto e = inviaGazzetta(c, db, canale);
         registro::info("Fine: " + (e.inviati > 0 || o.prova || e.problemi
                                        ? std::to_string(e.inviati) + " atti della Gazzetta inviati"
-                                       : std::string("nessun atto nuovo, quelli già scaricati non vengono inviati")));
+                                       : std::string("niente da inviare, l'ultimo numero delle serie scelte è già stato inviato")));
         return lette && !e.problemi ? OK : PROBLEMI;
     }
 

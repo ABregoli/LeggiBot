@@ -345,25 +345,23 @@ void Archivio::aggiungiCodaGazzetta() {
 }
 
 std::vector<VoceGazzetta> Archivio::gazzettaDaInviare(const std::string& serie) const {
+    // Leggi, decreti-legge e decreti legislativi arrivano da Normattiva, con il riassunto.
     Comando c(db_, (std::string(SELEZIONE_GAZZETTA) +
-                    "JOIN coda_gazzetta q ON q.serie=v.serie AND q.codice=v.codice "
-                    "WHERE q.stato='attesa' AND v.serie=? ORDER BY v.data,v.numero,v.rowid").c_str());
+                    "LEFT JOIN coda_gazzetta q ON q.serie=v.serie AND q.codice=v.codice "
+                    "WHERE v.serie=?1 AND (q.stato='attesa' OR (q.stato IS NULL "
+                    "AND v.data=(SELECT max(data) FROM voce_gazzetta WHERE serie=?1) "
+                    "AND NOT (v.serie='SG' AND v.tipo IN ('LEGGE','DECRETO-LEGGE','DECRETO LEGISLATIVO')))) "
+                    "ORDER BY v.data,v.numero,v.rowid").c_str());
     c.con(serie);
     return leggiVoci(c);
-}
-
-int Archivio::contaGazzettaDaInviare() const {
-    Comando c(db_, "SELECT count(*) FROM coda_gazzetta WHERE stato='attesa'");
-    c.riga();
-    return static_cast<int>(c.intero(0));
 }
 
 void Archivio::segnaGazzetta(const std::string& serie, const std::vector<std::string>& codici,
                              const std::string& stato) {
     Transazione t(db_);
     for (const auto& codice : codici)
-        Comando(db_, "UPDATE coda_gazzetta SET stato=? WHERE serie=? AND codice=?")
-            .con(stato).con(serie).con(codice).esegui();
+        Comando(db_, "INSERT OR REPLACE INTO coda_gazzetta (serie,codice,stato) VALUES (?,?,?)")
+            .con(serie).con(codice).con(stato).esegui();
     t.conferma();
 }
 
