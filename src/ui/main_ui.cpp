@@ -25,11 +25,23 @@ std::filesystem::path cartellaProgramma([[maybe_unused]] char** argv) {
 #endif
 }
 
+// L'icona contenuta nel programma, nelle misure della barra delle applicazioni e del titolo.
+void mettiIcona() {
+#ifdef _WIN32
+    const auto carica = [](int larga, int alta) {
+        return static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON,
+                                             GetSystemMetrics(larga), GetSystemMetrics(alta), LR_DEFAULTCOLOR));
+    };
+    Fl_Window::default_icons(carica(SM_CXICON, SM_CYICON), carica(SM_CXSMICON, SM_CYSMICON));
+#endif
+}
+
 }  // namespace
 
 int main(int, char** argv) {
     Fl::lock();  // abilita i messaggi dagli altri thread
     leggibot::ui::tema::prepara();
+    mettiIcona();
     fl_message_title_default("LeggiBot");
     fl_close = "Chiudi";
     try {

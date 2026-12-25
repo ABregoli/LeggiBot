@@ -56,6 +56,8 @@ Ha l'aspetto di Windows 11 e segue il tema chiaro o scuro scelto in Windows. A s
 - **Prova senza inviare** e **Invia su Telegram:** se l'IA è spenta la accendono e cominciano quando è pronta. L'invio chiede sempre conferma.
 - **Ferma:** interrompe il lavoro, che poi riprende da dove è arrivato.
 
+Per averla sul desktop: tasto destro su `LeggiBotUI.exe`, **Mostra altre opzioni**, **Invia a**, **Desktop (crea collegamento)**.
+
 Per compilarla serve la FLTK modificata con gli oggetti `AB_` (`AB_Nav_Bar`, `AB_Table`, `AB_Toast`). Con la FLTK standard, o senza, si compila solo il programma a riga di comando.
 
 L'attività pianificata continua a usare `LeggiBot.exe` e non accende l'IA: per i riassunti automatici `llama-server` deve essere già attivo.

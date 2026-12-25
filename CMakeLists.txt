@@ -65,7 +65,12 @@ else()
   target_compile_options(leggibot_core PUBLIC -Wall -Wextra)
 endif()
 
-add_executable(LeggiBot src/main.cpp)
+if(WIN32)
+  enable_language(RC)
+  set(LEGGIBOT_ICONA risorse/leggibot.rc)
+endif()
+
+add_executable(LeggiBot src/main.cpp ${LEGGIBOT_ICONA})
 target_link_libraries(LeggiBot PRIVATE leggibot_core)
 if(LEGGIBOT_LIBRERIE)
   leggibot_copia_dll(LeggiBot)
@@ -88,7 +93,8 @@ if(LEGGIBOT_FLTK_AB)
     src/ui/main_ui.cpp
     src/ui/FinestraPrincipale.cpp
     src/ui/PaginaImpostazioni.cpp
-    src/ui/Tema.cpp)
+    src/ui/Tema.cpp
+    ${LEGGIBOT_ICONA})
   target_link_libraries(LeggiBotUI PRIVATE leggibot_core fltk::fltk)
   if(WIN32)
     target_link_libraries(LeggiBotUI PRIVATE dwmapi advapi32)
