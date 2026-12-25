@@ -27,7 +27,8 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Librerie gia compilate
-        uses: actions/cache@v6
+        id: cache
+        uses: actions/cache/restore@v6
         with:
           path: .vcpkg-cache
           key: vcpkg-${{ hashFiles('vcpkg.json', 'triplets/*') }}
@@ -43,6 +44,14 @@ jobs:
 
       - name: Configura
         run: cmake --preset windows
+
+      # Subito dopo la compilazione delle librerie: serve anche se poi un test fallisce.
+      - name: Conserva le librerie compilate
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .vcpkg-cache
+          key: vcpkg-${{ hashFiles('vcpkg.json', 'triplets/*') }}
 
       - name: Compila
         run: cmake --build --preset windows

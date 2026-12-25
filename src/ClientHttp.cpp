@@ -7,7 +7,14 @@
 #include <Poco/Net/HTTPResponse.h>
 #include <Poco/Net/HTTPSClientSession.h>
 #include <Poco/Net/NetSSL.h>
+#include <Poco/Net/SSLException.h>
 #include <Poco/URI.h>
+
+#ifdef LEGGIBOT_TLS_WINDOWS
+#include <Poco/Net/X509Certificate.h>
+#include <windows.h>
+#include <wincrypt.h>
+#endif
 
 #include <algorithm>
 #include <memory>
@@ -35,6 +42,48 @@ Poco::Net::Context::Ptr contestoTls() {
     return c;
 }
 
+#if defined(LEGGIBOT_TLS_WINDOWS)
+// POCO con Schannel accetta "*.esempio.it" anche per "a.b.esempio.it". Qui si ripete il controllo
+// con le regole complete di Windows (nome, scadenza, catena, radice) subito dopo la connessione
+// e prima di inviare qualunque dato.
+void verificaCertificato(PCCERT_CONTEXT certificato, const std::string& host) {
+    std::wstring nome(host.begin(), host.end());  // i nomi host sono ASCII
+    CERT_CHAIN_PARA parametri{};
+    parametri.cbSize = sizeof parametri;
+    PCCERT_CHAIN_CONTEXT catena = nullptr;
+    if (!certificato || !CertGetCertificateChain(nullptr, certificato, nullptr, certificato->hCertStore, &parametri, 0,
+                                                 nullptr, &catena))
+        throw Poco::Net::SSLException("certificato non verificabile");
+
+    HTTPSPolicyCallbackData https{};
+    https.cbStruct = sizeof https;
+    https.dwAuthType = AUTHTYPE_SERVER;
+    https.pwszServerName = nome.data();
+    CERT_CHAIN_POLICY_PARA politica{};
+    politica.cbSize = sizeof politica;
+    politica.pvExtraPolicyPara = &https;
+    CERT_CHAIN_POLICY_STATUS esito{};
+    esito.cbSize = sizeof esito;
+    const BOOL fatto = CertVerifyCertificateChainPolicy(CERT_CHAIN_POLICY_SSL, catena, &politica, &esito);
+    CertFreeCertificateChain(catena);
+    if (!fatto || esito.dwError != 0) throw Poco::Net::SSLException("certificato non valido per " + host);
+}
+
+class SessioneHttps : public Poco::Net::HTTPSClientSession {
+public:
+    using HTTPSClientSession::HTTPSClientSession;
+
+protected:
+    void connect(const Poco::Net::SocketAddress& indirizzo) override {
+        HTTPSClientSession::connect(indirizzo);
+        const auto certificato = serverCertificate();
+        verificaCertificato(certificato.system(), getHost());
+    }
+};
+#else
+using SessioneHttps = Poco::Net::HTTPSClientSession;
+#endif
+
 }  // namespace
 
 ClientHttpPoco::ClientHttpPoco() {
@@ -53,7 +102,7 @@ RispostaHttp ClientHttpPoco::esegui(const RichiestaHttp& r) {
         dove = uri.getHost();  // nei messaggi solo l'host: l'URL di Telegram contiene il token
         std::unique_ptr<HTTPClientSession> s;
         if (uri.getScheme() == "https")
-            s = std::make_unique<HTTPSClientSession>(uri.getHost(), uri.getPort(), contestoTls());
+            s = std::make_unique<SessioneHttps>(uri.getHost(), uri.getPort(), contestoTls());
         else if (uri.getScheme() == "http")
             s = std::make_unique<HTTPClientSession>(uri.getHost(), uri.getPort());
         else

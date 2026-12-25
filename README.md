@@ -127,7 +127,7 @@ cmake --build --preset windows
 ctest --preset windows
 ```
 
-La prima configurazione compila POCO e OpenSSL dai sorgenti: può durare anche più di 10 minuti e sembrare ferma. Le volte successive vcpkg riusa il risultato. L'eseguibile è `build\Release\LeggiBot.exe` e non richiede DLL di queste librerie.
+La prima configurazione compila POCO e OpenSSL dai sorgenti: può durare 25 minuti o più e sembrare ferma. Le volte successive vcpkg riusa il risultato. L'eseguibile è `build\Release\LeggiBot.exe` e non richiede DLL di queste librerie.
 
 Se qualcosa va storto con POCO, cancella la cartella `build` e ripeti: la configurazione conserva i percorsi di un tentativo precedente.
 

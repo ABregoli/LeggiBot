@@ -96,7 +96,7 @@ TEST_CASE("https: i certificati non validi vengono rifiutati") {
     RichiestaHttp r;
     r.url = "https://badssl.com/";
     CHECK(http.esegui(r).stato == 200);
-    for (const char* u : {"https://expired.badssl.com/", "https://wrong.host.badssl.com/",
+    for (const std::string u : {"https://expired.badssl.com/", "https://wrong.host.badssl.com/",
                           "https://self-signed.badssl.com/", "https://untrusted-root.badssl.com/"}) {
         CAPTURE(u);
         r.url = u;
