@@ -22,6 +22,12 @@ if(WIN32 AND NOT EXISTS "${LEGGIBOT_POCO_CONFIG}/PocoNetSSLWinConfig.cmake")
 endif()
 set(Poco_DIR "${LEGGIBOT_POCO_CONFIG}" CACHE PATH "Configurazione di POCO" FORCE)
 
+# Poco/OrderedMap.h include "Poco/ordered_map.h", che sta tra le dipendenze di POCO.
+# Un POCO installato lo copia insieme agli altri, uno usato dai sorgenti non lo espone.
+if(EXISTS "${LEGGIBOT_POCO}/dependencies/tessil/include/Poco/ordered_map.h")
+  include_directories(SYSTEM "${LEGGIBOT_POCO}/dependencies/tessil/include")
+endif()
+
 # SQLite: find_package(SQLite3) usa queste due variabili.
 find_path(SQLite3_INCLUDE_DIR sqlite3.h
   PATHS "${LEGGIBOT_SQLITE}/include" "${LEGGIBOT_SQLITE}" NO_DEFAULT_PATH)
