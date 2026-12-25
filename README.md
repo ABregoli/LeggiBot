@@ -145,9 +145,11 @@ POCO deve avere `NetSSL_Win`, il modulo HTTPS di Windows, che di norma è spento
 
 ```
 cd C:\AB_Project\ABLib\poco
-cmake -S . -B . -DENABLE_NETSSL_WIN=ON
+cmake -S . -B . -DENABLE_NETSSL_WIN=ON -DENABLE_NETSSL=OFF -DENABLE_CRYPTO=OFF -DENABLE_JWT=OFF
 cmake --build . --config Release --parallel --target Foundation XML JSON Util Net NetSSLWin
 ```
+
+Le tre opzioni `OFF` spengono i moduli che richiedono OpenSSL: LeggiBot non li usa, e se restano accesi CMake si ferma con "Could NOT find OpenSSL". Dopo questo comando POCO non avrà quindi `Crypto`, `NetSSL` e `JWT`.
 
 Poi, nella cartella di LeggiBot:
 

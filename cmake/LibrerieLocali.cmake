@@ -17,7 +17,7 @@ endif()
 if(WIN32 AND NOT EXISTS "${LEGGIBOT_POCO_CONFIG}/PocoNetSSLWinConfig.cmake")
   message(FATAL_ERROR
     "A questo POCO manca NetSSL_Win, il modulo per HTTPS. Aggiungilo con:\n"
-    "  cmake -S ${LEGGIBOT_POCO} -B ${LEGGIBOT_POCO} -DENABLE_NETSSL_WIN=ON\n"
+    "  cmake -S ${LEGGIBOT_POCO} -B ${LEGGIBOT_POCO} -DENABLE_NETSSL_WIN=ON -DENABLE_NETSSL=OFF -DENABLE_CRYPTO=OFF -DENABLE_JWT=OFF\n"
     "e ricompila POCO. Vedi README, \"Usare le proprie librerie\".")
 endif()
 set(Poco_DIR "${LEGGIBOT_POCO_CONFIG}" CACHE PATH "Configurazione di POCO" FORCE)
