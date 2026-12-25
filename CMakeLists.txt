@@ -38,6 +38,7 @@ add_library(leggibot_core STATIC
   src/Archivio.cpp
   src/ArchivioZip.cpp
   src/Avanzamento.cpp
+  src/Calendario.cpp
   src/ClientHttp.cpp
   src/Configurazione.cpp
   src/Date.cpp
@@ -93,6 +94,7 @@ if(LEGGIBOT_FLTK_AB)
   add_executable(LeggiBotUI WIN32
     src/ui/main_ui.cpp
     src/ui/FinestraPrincipale.cpp
+    src/ui/PaginaCalendario.cpp
     src/ui/PaginaImpostazioni.cpp
     src/ui/Tema.cpp
     ${LEGGIBOT_ICONA})
@@ -112,6 +114,7 @@ endif()
 enable_testing()
 add_executable(leggibot_test
   tests/test_main.cpp
+  tests/test_calendario.cpp
   tests/test_fonte.cpp
   tests/test_motore.cpp
   tests/test_rete.cpp

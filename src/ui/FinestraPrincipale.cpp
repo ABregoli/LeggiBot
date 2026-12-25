@@ -231,6 +231,8 @@ FinestraPrincipale::FinestraPrincipale(std::filesystem::path cartella)
     constexpr int Y = 90;
     auto* pagine = new Fl_Group(x, Y, larga, h() - Y);
     auto* leggi = creaPaginaLeggi(x, Y, larga, h() - Y);
+    calendario_ = new PaginaCalendario(
+        x, Y, larga, h() - Y, [this] { return tutteLeLeggi(); }, [this](const std::string& c) { apriLegge(c); });
     auto* registro = creaPaginaRegistro(x, Y, larga, h() - Y);
     impostazioni_ = new PaginaImpostazioni(x, Y, larga, h() - Y, config_, [this] {
         ricarica();
@@ -248,6 +250,7 @@ FinestraPrincipale::FinestraPrincipale(std::filesystem::path cartella)
     contenuto->end();
 
     voceLeggi_ = barra_->add("Leggi", AB_ICON_FILE, leggi);
+    voceCalendario_ = barra_->add("Calendario", AB_ICON_CALENDAR, calendario_);
     voceRegistro_ = barra_->add("Registro", AB_ICON_TABLE, registro);
     voceImpostazioni_ = barra_->add_footer("Impostazioni", AB_ICON_SETTINGS, impostazioni_);
     barra_->content(contenuto);
@@ -439,10 +442,13 @@ void FinestraPrincipale::aggiornaColori() {
     attivita_->labelcolor(tema::attenuato());
     for (auto* b : {avanzaConto_, avanzaFase_, avanzaTempo_}) b->labelcolor(tema::attenuato());
     impostazioni_->aggiornaColori();
+    calendario_->aggiornaColori();
+    if (barra_->value() == voceCalendario_) calendario_->carica();
 }
 
 void FinestraPrincipale::vaiA(int voce) {
     barra_->value(voce);
+    if (voce == voceCalendario_) calendario_->carica();  // anche perché nel frattempo può essere cambiato giorno
     // Le modifiche non ancora salvate restano dove sono.
     if (voce == voceImpostazioni_) impostazioni_->aggiornaColori();
     if (voce == voceImpostazioni_ && !impostazioni_->modificata()) impostazioni_->carica();
@@ -621,6 +627,29 @@ void FinestraPrincipale::aggiornaElenco() {
         scrivi(e.what());
     }
     mostraAtto();
+    if (barra_->value() == voceCalendario_) calendario_->carica();
+}
+
+std::vector<Atto> FinestraPrincipale::tutteLeLeggi() {
+    std::vector<Atto> r;
+    if (!conf_ || !std::filesystem::exists(conf_->database)) return r;
+    try {
+        const Archivio db(conf_->database);
+        for (const auto& c : db.elenco(MASSIMO_ATTI))
+            if (auto a = db.leggi(c)) r.push_back(std::move(*a));
+    } catch (const std::exception& e) {
+        scrivi(e.what());
+    }
+    return r;
+}
+
+void FinestraPrincipale::apriLegge(const std::string& codice) {
+    const auto p = std::find(codici_.begin(), codici_.end(), codice);
+    if (p == codici_.end()) return;
+    elenco_->search("");  // una ricerca attiva potrebbe nasconderla
+    elenco_->value(static_cast<int>(p - codici_.begin()));
+    mostraAtto();
+    vaiA(voceLeggi_);
 }
 
 void FinestraPrincipale::mostraAtto() {

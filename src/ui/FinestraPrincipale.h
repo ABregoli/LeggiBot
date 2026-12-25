@@ -21,6 +21,7 @@
 
 #include "Avanzamento.h"
 #include "Configurazione.h"
+#include "PaginaCalendario.h"
 #include "PaginaImpostazioni.h"
 #include "Processo.h"
 
@@ -51,13 +52,15 @@ private:
     void scriviAvanzamento();                                     // testi, aggiornati ogni secondo
     void aggiornaElenco();   // rilegge il database
     void mostraAtto();
+    std::vector<Atto> tutteLeLeggi();
+    void apriLegge(const std::string& codice);  // la sceglie nella pagina Leggi
     void aggiornaComandi();
     void scrivi(const std::string& riga);
 
-    bool iaDaConfigurare() const;
+    bool iaDaConfigurare() const;  // mancano llama-server o il modello
     std::string caricamento() const;  // da quanto si carica il modello
     bool usaCluster() const;
-    bool portaContesa() const;  // mancano llama-server o il modello
+    bool portaContesa() const;
     void avviaIa();
     void fermaIa();
     void iaTerminata(int codice);
@@ -82,7 +85,8 @@ private:
     std::vector<std::string> inAttesaDellIa_;  // comando da eseguire quando l'IA è pronta
 
     AB_Nav_Bar* barra_;
-    int voceLeggi_ = 0, voceRegistro_ = 0, voceImpostazioni_ = 0;
+    int voceLeggi_ = 0, voceCalendario_ = 0, voceRegistro_ = 0, voceImpostazioni_ = 0;
+    PaginaCalendario* calendario_;
     PaginaImpostazioni* impostazioni_;
 
     Icona* spia_;

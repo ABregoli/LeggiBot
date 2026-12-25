@@ -61,12 +61,13 @@ Il primo comando controlla Normattiva, IA e Telegram. Il secondo fa tutto, ma st
 
 `LeggiBotUI.exe` fa le stesse cose da una finestra. Va tenuto nella stessa cartella di `LeggiBot.exe`, con cui condivide `config.json` e database.
 
-Ha l'aspetto di Windows 11 e segue il tema chiaro o scuro scelto in Windows. A sinistra ci sono tre pagine: **Leggi** (elenco, riassunto e comandi), **Registro** e **Impostazioni**. Gli avvisi compaiono in basso a destra.
+Ha l'aspetto di Windows 11 e segue il tema chiaro o scuro scelto in Windows. A sinistra ci sono quattro pagine: **Leggi** (elenco, riassunto e comandi), **Calendario**, **Registro** e **Impostazioni**. Gli avvisi compaiono in basso a destra.
 
 - **Impostazioni:** canale, motore dell'IA (`llama-server` con modello e contesto, oppure clusterAI con il suo indirizzo) e attesa. Token e chiave restano nelle variabili d'ambiente.
 - **Avvia IA / Ferma IA:** accende e spegne `llama-server`. Se non parte, il motivo compare in alto e nel registro. Chiudendo la finestra si spegne anche l'IA avviata da lì.
 - **Prova senza inviare** e **Invia su Telegram:** se l'IA è spenta la accendono e cominciano quando è pronta. L'invio chiede sempre conferma.
 - **Avanzamento:** durante la raccolta si vede il tempo trascorso; se il server non dice quanto ha letto, al posto della percentuale c'è un trattino. Mentre l'IA riassume si vedono legge e parte in corso, percentuale di testo letto, token letti e scritti, velocità e tempo. Il tempo rimanente è una stima e compare dopo il primo riassunto parziale.
+- **Calendario:** le leggi in ordine di entrata in vigore. Prima quelle in arrivo, poi quelle già in vigore, in fondo quelle senza data. La data è quella generale fornita da Normattiva. Se il testo dà ad alcune disposizioni una decorrenza propria, la frase viene riportata com'è.
 - **Ferma:** interrompe il lavoro, che poi riprende da dove è arrivato.
 
 Per averla sul desktop: tasto destro su `LeggiBotUI.exe`, **Mostra altre opzioni**, **Invia a**, **Desktop (crea collegamento)**.
@@ -203,6 +204,7 @@ Senza preset, per esempio aprendo la cartella in Visual Studio, CMake usa da sol
 | `Archivio` | Database SQLite |
 | `Motore` | Recupero, stati e avanzamento della data |
 | `DivisoreTesto`, `Sintetizzatore`, `Verificatore` | Divisione, sintesi e controllo dei numeri |
+| `Calendario` | Ordine per entrata in vigore e decorrenze particolari |
 | `ui/`, `Processo`, `ServerLlama` | Interfaccia grafica e avvio di llama-server |
 | `Messaggi`, `Pubblicatore` | Messaggi e invio, oppure stampa in prova |
 | `ClientHttp` | HTTPS con certificati sempre verificati e nuovi tentativi |
