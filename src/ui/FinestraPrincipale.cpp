@@ -106,6 +106,34 @@ std::pair<std::string, std::string> conStile(const std::string& html) {
     return {testo, stile};
 }
 
+constexpr int ALTA_AVANZAMENTO = 100;
+
+std::string durata(long long secondi) {
+    if (secondi < 60) return std::to_string(secondi) + " s";
+    const auto minuti = secondi / 60;
+    if (minuti < 60) return std::to_string(minuti) + " min " + std::to_string(secondi % 60) + " s";
+    return std::to_string(minuti / 60) + " h " + std::to_string(minuti % 60) + " min";
+}
+
+// Una stima non merita i secondi.
+std::string durataStimata(long long secondi) {
+    if (secondi < 60) return "meno di un minuto";
+    const auto minuti = (secondi + 30) / 60;
+    if (minuti < 60) return "circa " + std::to_string(minuti) + " min";
+    return "circa " + std::to_string(minuti / 60) + " h " + std::to_string(minuti % 60) + " min";
+}
+
+std::string conPunti(int n) {
+    auto s = std::to_string(n);
+    for (int i = static_cast<int>(s.size()) - 3; i > 0; i -= 3) s.insert(static_cast<std::size_t>(i), ".");
+    return s;
+}
+
+std::string conVirgola(double v) {
+    const auto decimi = static_cast<int>(v * 10 + 0.5);
+    return std::to_string(decimi / 10) + "," + std::to_string(decimi % 10);
+}
+
 Fl_Text_Display::Style_Table_Entry STILI[] = {
     {FL_FOREGROUND_COLOR, FL_HELVETICA, 14, 0, 0},
     {FL_FOREGROUND_COLOR, FL_HELVETICA_BOLD, 14, 0, 0},
@@ -129,6 +157,23 @@ private:
         ab_draw_icon(icona_, x(), y(), w(), color(), FL_BACKGROUND2_COLOR);
     }
     AB_Icon icona_ = AB_ICON_POWER;
+};
+
+class Barra : public Fl_Widget {
+public:
+    Barra(int x, int y, int w, int h) : Fl_Widget(x, y, w, h) {}
+    void percento(int p) {
+        if (p == percento_) return;
+        percento_ = p;
+        redraw();
+    }
+
+private:
+    void draw() override {
+        fl_rectf(x(), y(), w(), h(), fl_color_average(FL_FOREGROUND_COLOR, FL_BACKGROUND2_COLOR, 0.15f));
+        fl_rectf(x(), y(), w() * percento_ / 100, h(), tema::accento());
+    }
+    int percento_ = 0;
 };
 
 class TabellaLeggi : public AB_Table {
@@ -270,6 +315,26 @@ Fl_Group* FinestraPrincipale::creaPaginaLeggi(int x, int y, int w, int h) {
     fila->end();
     y += H + 12;
 
+    // Compare solo mentre l'IA riassume e prende spazio alla tabella.
+    schedaAvanzamento_ = new Fl_Group(x, y, larga, ALTA_AVANZAMENTO - 12);
+    schedaAvanzamento_->box(AB_UP_BOX);
+    schedaAvanzamento_->color(FL_BACKGROUND2_COLOR);
+    const auto scritta = [&](int sx, int sy, int l, int a, Fl_Align lato) {
+        auto* b = new Fl_Box(sx, sy, l, a);
+        b->align(lato | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
+        return b;
+    };
+    avanzaTitolo_ = scritta(x + 14, y + 8, larga - 200, 24, FL_ALIGN_LEFT);
+    avanzaTitolo_->labelfont(FL_BOLD);
+    avanzaConto_ = scritta(x + larga - 174, y + 8, 160, 24, FL_ALIGN_RIGHT);
+    barraAvanzamento_ = new Barra(x + 16, y + 41, larga - 90, 6);
+    avanzaPercento_ = scritta(x + larga - 64, y + 32, 50, 24, FL_ALIGN_RIGHT);
+    avanzaFase_ = scritta(x + 14, y + 56, larga - 340, 24, FL_ALIGN_LEFT);
+    avanzaTempo_ = scritta(x + larga - 324, y + 56, 310, 24, FL_ALIGN_RIGHT);
+    schedaAvanzamento_->resizable(barraAvanzamento_);
+    schedaAvanzamento_->end();
+    schedaAvanzamento_->hide();
+
     // Il bordo tra tabella e dettaglio si trascina.
     const int alta = fondo - 40 - y, sinistra = larga * 54 / 100;
     auto* aree = new Fl_Tile(x, y, larga, alta);
@@ -305,6 +370,8 @@ Fl_Group* FinestraPrincipale::creaPaginaLeggi(int x, int y, int w, int h) {
 
     attivita_ = new Fl_Box(x, fondo - 34, larga, 26);
     attivita_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
+    paginaLeggi_ = pagina;
+    aree_ = aree;
     pagina->resizable(aree);
     pagina->end();
 
@@ -369,6 +436,7 @@ Fl_Group* FinestraPrincipale::creaPaginaRegistro(int x, int y, int w, int h) {
 void FinestraPrincipale::aggiornaColori() {
     situazione_->labelcolor(tema::attenuato());
     attivita_->labelcolor(tema::attenuato());
+    for (auto* b : {avanzaConto_, avanzaFase_, avanzaTempo_}) b->labelcolor(tema::attenuato());
     impostazioni_->aggiornaColori();
 }
 
@@ -406,6 +474,7 @@ FinestraPrincipale::~FinestraPrincipale() {
         std::lock_guard l(bloccoCoda);
         coda.clear();
     }
+    if (battito_) Fl::remove_timeout(battito_, this);
     AB_Toast::close_all();
     AB_Toast::window(nullptr);
     dettaglio_->highlight_data(nullptr, nullptr, 0, 'A', nullptr, nullptr);
@@ -428,6 +497,66 @@ void FinestraPrincipale::ricarica() {
     sveglia_.notify_all();
     aggiornaElenco();
     aggiornaComandi();
+}
+
+void FinestraPrincipale::mostraAvanzamento(const std::optional<Avanzamento>& a) {
+    const auto ora = std::chrono::steady_clock::now();
+    if (a && (!avanzamento_ || avanzamento_->indice != a->indice)) inizioAtto_ = ora;
+    ultimoAvanzamento_ = ora;
+    avanzamento_ = a;
+    const bool visibile = schedaAvanzamento_->visible();
+    if (visibile != a.has_value()) {
+        const int spazio = a ? ALTA_AVANZAMENTO : -ALTA_AVANZAMENTO;
+        aree_->resize(aree_->x(), aree_->y() + spazio, aree_->w(), aree_->h() - spazio);
+        a ? schedaAvanzamento_->show() : schedaAvanzamento_->hide();
+        paginaLeggi_->init_sizes();
+        redraw();
+    }
+    static const auto ogniSecondo = [](void* p) {
+        auto* f = static_cast<FinestraPrincipale*>(p);
+        if (!f->avanzamento_) return;
+        f->scriviAvanzamento();
+        Fl::repeat_timeout(1, f->battito_, p);
+    };
+    battito_ = ogniSecondo;
+    Fl::remove_timeout(battito_, this);
+    if (!a) return;
+    scriviAvanzamento();
+    Fl::add_timeout(1, battito_, this);
+}
+
+void FinestraPrincipale::scriviAvanzamento() {
+    using std::chrono::duration_cast;
+    using std::chrono::seconds;
+    const auto& a = *avanzamento_;
+    const auto ora = std::chrono::steady_clock::now();
+    const auto metti = [](Fl_Box* b, const std::string& t) {
+        if (!b->label() || t != b->label()) b->copy_label(t.c_str());
+    };
+    metti(avanzaTitolo_, a.atto);
+    metti(avanzaConto_, a.totale > 0 ? "legge " + std::to_string(a.indice) + " di " + std::to_string(a.totale) : "");
+    barraAvanzamento_->percento(a.percento);
+    metti(avanzaPercento_, std::to_string(a.percento) + "%");
+
+    std::string t = a.parte > 0 ? "Parte " + std::to_string(a.parte) + " di " + std::to_string(a.parti)
+                                : "Sintesi finale";
+    switch (a.fase) {
+        case Avanzamento::Fase::Attesa: t += "  ·  prepara il testo"; break;
+        case Avanzamento::Fase::Lettura:
+            t += "  ·  lettura: " + conPunti(a.letti) + " di " + conPunti(a.daLeggere) + " token";
+            break;
+        case Avanzamento::Fase::Scrittura: t += "  ·  scrittura: " + conPunti(a.scritti) + " token"; break;
+        case Avanzamento::Fase::Finito: t = "Riassunto finito"; break;
+    }
+    if (a.velocita > 0 && a.fase != Avanzamento::Fase::Finito) t += "  ·  " + conVirgola(a.velocita) + " token/s";
+    metti(avanzaFase_, t);
+
+    t = "da " + durata(duration_cast<seconds>(ora - inizioAtto_).count());
+    if (a.restano >= 0 && a.fase != Avanzamento::Fase::Finito) {
+        const auto r = a.restano - duration_cast<seconds>(ora - ultimoAvanzamento_).count();
+        t += "  ·  resta " + durataStimata(std::max<long long>(r, 0));
+    }
+    metti(avanzaTempo_, t);
 }
 
 void FinestraPrincipale::aggiornaElenco() {
@@ -672,7 +801,7 @@ void FinestraPrincipale::chiedi(const std::vector<std::string>& opzioni, bool se
 }
 
 void FinestraPrincipale::esegui(const std::vector<std::string>& opzioni) {
-    std::vector<std::string> argomenti{"--config", versoUtf8(config_)};
+    std::vector<std::string> argomenti{"--config", versoUtf8(config_), "--avanzamento"};
     for (const auto& o : opzioni)
         if (!o.empty()) argomenti.push_back(o);
     lavoroFermato_ = false;
@@ -682,7 +811,10 @@ void FinestraPrincipale::esegui(const std::vector<std::string>& opzioni) {
             cartella_ / PROGRAMMA, argomenti,
             [this](const std::string& r) {
                 nelThreadGrafico([this, r] {
+                    if (const auto a = leggiRiga(r)) return mostraAvanzamento(a);
                     scrivi(r);
+                    // Ogni legge riassunta passa subito a "Da inviare" o "Inviata" nella tabella.
+                    if (testo::contiene(r, "] Riassumo ") || testo::contiene(r, "] Nuovo atto ")) aggiornaElenco();
                     if (const auto i = r.find("] Fine: "); i != std::string::npos) bilancio_ = r.substr(i + 8);
                     if (!r.empty()) attivita_->copy_label(etichetta(r).c_str());
                 });
@@ -701,6 +833,7 @@ void FinestraPrincipale::esegui(const std::vector<std::string>& opzioni) {
                                           : AB_Toast::WARNING,
                            "LeggiBot", bilancio_.empty() ? esito : esito + "\n" + bilancio_);
                     scrivi("");
+                    mostraAvanzamento(std::nullopt);
                     aggiornaElenco();
                     aggiornaComandi();
                 });

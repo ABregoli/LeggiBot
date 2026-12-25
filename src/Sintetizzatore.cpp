@@ -1,10 +1,12 @@
 #include "Sintetizzatore.h"
 
 #include <algorithm>
+#include <sstream>
 
 #include "DivisoreTesto.h"
 #include "Errori.h"
 #include "Json.h"
+#include "Messaggi.h"
 #include "Registro.h"
 #include "Testo.h"
 #include "Verificatore.h"
@@ -99,6 +101,38 @@ std::string conPredefinito(const std::string& t) {
     return r.empty() ? "non indicato" : r;
 }
 
+struct Risposta {
+    std::string testo, motivoFine;
+};
+
+// La risposta trasmessa a pezzi è fatta di righe "data: {...}", chiuse da "data: [DONE]".
+Risposta daiPezzi(const std::string& corpo) {
+    Risposta r;
+    std::istringstream righe(corpo);
+    for (std::string riga; std::getline(righe, riga);) {
+        riga = testo::ripulisci(riga);
+        if (riga.rfind("data:", 0) != 0 || testo::contiene(riga, "[DONE]")) continue;
+        const auto o = json::oggetto(riga.substr(5));
+        if (const auto e = o->getObject("error"))
+            throw ErroreDati("llama-server: " + testo::accorcia(testo::compatta(json::stringa(e, "message")), 200));
+        const auto scelte = o->getArray("choices");
+        const auto prima = scelte && scelte->size() > 0 ? scelte->getObject(0) : nullptr;
+        if (!prima) continue;
+        r.testo += json::stringa(prima->getObject("delta"), "content");
+        if (const auto m = json::stringa(prima, "finish_reason"); !m.empty()) r.motivoFine = m;
+    }
+    if (r.motivoFine.empty()) throw ErroreTemporaneo("llama-server: risposta interrotta");
+    return r;
+}
+
+Risposta intera(const std::string& corpo) {
+    const auto scelte = json::oggetto(corpo)->getArray("choices");
+    if (!scelte || scelte->size() == 0) throw ErroreDati("llama-server: risposta vuota");
+    const auto prima = scelte->getObject(0);
+    if (!prima) throw ErroreDati("llama-server: risposta non valida");
+    return {json::stringa(prima->getObject("message"), "content"), json::stringa(prima, "finish_reason")};
+}
+
 }  // namespace
 
 std::string decretoConvertito(const std::string& titolo) {
@@ -175,7 +209,10 @@ std::string SintetizzatoreLlama::chiedi(const std::string& istruzioni, const std
     q->set("messages", messaggi);
     q->set("temperature", temperatura);
     q->set("max_tokens", massimoToken);
-    q->set("stream", false);
+    // A pezzi: si vede l'avanzamento e una lettura lunga non viene scambiata per un blocco.
+    q->set("stream", true);
+    q->set("return_progress", true);
+    q->set("timings_per_token", true);
     Oggetto::Ptr modello = new Oggetto;
     modello->set("enable_thinking", false);
     q->set("chat_template_kwargs", modello);
@@ -194,6 +231,12 @@ std::string SintetizzatoreLlama::chiedi(const std::string& istruzioni, const std
     r.url = conf_.urlModello + "/v1/chat/completions";
     r.corpo = json::scrivi(q);
     r.attesa = std::chrono::seconds(conf_.attesaModelloSecondi);
+    r.suRiga = [this](const std::string& riga) { evento(riga); };
+    ultimaNotizia_ = std::chrono::steady_clock::now();
+    stato_.fase = Avanzamento::Fase::Attesa;
+    stato_.letti = stato_.daLeggere = stato_.scritti = 0;
+    stato_.velocita = 0;
+    mostra(true);
     auto politica = tentativi_;
     politica.massimo = std::min(politica.massimo, 2);  // ogni tentativo può durare minuti
     const auto risposta = eseguiConTentativi(http_, r, politica, pausa_);
@@ -201,16 +244,59 @@ std::string SintetizzatoreLlama::chiedi(const std::string& istruzioni, const std
         throw ErroreDati("llama-server: risposta HTTP " + std::to_string(risposta.stato) + " " +
                          testo::accorcia(testo::compatta(risposta.corpo), 200));
 
-    const auto scelte = json::oggetto(risposta.corpo)->getArray("choices");
-    if (!scelte || scelte->size() == 0) throw ErroreDati("llama-server: risposta vuota");
-    const auto prima = scelte->getObject(0);
-    if (!prima) throw ErroreDati("llama-server: risposta non valida");
+    const bool aPezzi = !risposta.corpo.empty() && risposta.corpo.front() != '{';
+    const auto esito = aPezzi ? daiPezzi(risposta.corpo) : intera(risposta.corpo);
     // Un riassunto parziale tagliato è ancora utile, un JSON tagliato no.
-    if (jsonFinale && json::stringa(prima, "finish_reason") == "length")
+    if (jsonFinale && esito.motivoFine == "length")
         throw ErroreDati("la risposta del modello è stata troncata");
-    auto t = senzaRagionamento(json::stringa(prima->getObject("message"), "content"));
+    auto t = senzaRagionamento(esito.testo);
     if (t.empty()) throw ErroreDati("il modello non ha scritto nulla");
     return t;
+}
+
+void SintetizzatoreLlama::evento(const std::string& riga) {
+    const auto ora = std::chrono::steady_clock::now();
+    if (riga.rfind("data:", 0) != 0) {
+        // I segnali periodici arrivano anche se il calcolo è fermo: non contano come notizie.
+        if (ora - ultimaNotizia_ > std::chrono::seconds(conf_.attesaModelloSecondi))
+            throw ErroreTemporaneo("llama-server non dà notizie da troppo tempo");
+        return;
+    }
+    ultimaNotizia_ = ora;
+    if (testo::contiene(riga, "[DONE]")) return;
+    json::Oggetto::Ptr o;
+    try {
+        o = json::oggetto(riga.substr(5));
+    } catch (const ErroreDati&) {
+        return;  // l'errore, se è vero, emerge leggendo la risposta completa
+    }
+    const auto prima = stato_.fase;
+    if (const auto p = o->getObject("prompt_progress")) {
+        stato_.fase = Avanzamento::Fase::Lettura;
+        stato_.letti = json::intero(p, "processed", 0);
+        stato_.daLeggere = json::intero(p, "total", 0);
+        misura_.lettura(stato_.letti, stato_.daLeggere, json::intero(p, "cache", 0), json::intero(p, "time_ms", 0));
+        stato_.velocita = json::intero(p, "time_ms", 0) > 0 ? misura_.velocitaLettura() : 0;
+    } else if (const auto t = o->getObject("timings"); t && json::intero(t, "predicted_n", 0) > 0) {
+        stato_.fase = Avanzamento::Fase::Scrittura;
+        stato_.scritti = json::intero(t, "predicted_n", 0);
+        stato_.velocita = t->optValue<double>("predicted_per_second", 0);
+        misura_.scrittura(stato_.scritti, stato_.velocita);
+    } else {
+        return;
+    }
+    mostra(stato_.fase != prima || stato_.fase == Avanzamento::Fase::Lettura);
+}
+
+void SintetizzatoreLlama::mostra(bool subito) {
+    if (!segui_) return;
+    const auto ora = std::chrono::steady_clock::now();
+    if (!subito && ora - ultimoMostrato_ < std::chrono::milliseconds(500)) return;
+    ultimoMostrato_ = ora;
+    // Letto tutto il testo resta da scrivere la sintesi: 100% solo alla fine.
+    stato_.percento = stato_.fase == Avanzamento::Fase::Finito ? 100 : std::min(99, misura_.percento());
+    stato_.restano = misura_.restano();
+    segui_(stato_);
 }
 
 std::string SintetizzatoreLlama::riduci(const Atto& a, IMemoriaBlocchi& memoria) {
@@ -229,7 +315,15 @@ std::string SintetizzatoreLlama::riduci(const Atto& a, IMemoriaBlocchi& memoria)
     for (int giro = 1; blocchi.size() > 1; ++giro) {
         if (giro > 6) throw ErroreDati("l'atto è troppo lungo per essere riassunto");
         std::vector<Parte> riassunti;
+        std::vector<std::size_t> passi;
+        for (const auto& b : blocchi) passi.push_back(b.size());
+        // La sintesi finale rilegge i riassunti: 700 caratteri a parte è una media prudente.
+        passi.push_back(blocchi.size() * 700);
+        misura_.comincia(passi);
+        stato_.parti = static_cast<int>(blocchi.size());
         for (std::size_t i = 0; i < blocchi.size(); ++i) {
+            misura_.passo(i);
+            stato_.parte = static_cast<int>(i) + 1;
             const auto impronta =
                 testo::sha1(std::string(VERSIONE_ISTRUZIONI) + "|" + conf_.modello + "|" + blocchi[i]);
             auto r = memoria.leggiBlocco(a.codice, impronta);
@@ -238,11 +332,14 @@ std::string SintetizzatoreLlama::riduci(const Atto& a, IMemoriaBlocchi& memoria)
                                std::to_string(blocchi.size()));
                 r = testo::accorcia(chiedi(istruzioni, scheda(a) + delimita(blocchi[i]), false, 800, 0.1), 1500);
                 memoria.salvaBlocco(a.codice, impronta, *r);
+                misura_.passoFinito();
             }
             riassunti.push_back({"riassunto", "Parte " + std::to_string(i + 1), "", *r});
         }
+        misura_.passo(passi.size() - 1);
         blocchi = dividiPerArticoli(riassunti, blocco_);
     }
+    if (stato_.parti == 0 && !blocchi.empty()) misura_.comincia({blocchi.front().size()});
     return blocchi.empty() ? std::string() : blocchi.front();
 }
 
@@ -274,7 +371,10 @@ Sintesi SintetizzatoreLlama::interpreta(const std::string& risposta) const {
 }
 
 Sintesi SintetizzatoreLlama::riassumi(const Atto& a, IMemoriaBlocchi& memoria) {
+    stato_ = {};
+    stato_.atto = messaggi::intestazioneAtto(a);
     const auto testoRidotto = riduci(a, memoria);
+    stato_.parte = 0;
 
     std::string temi;
     for (const auto& t : conf_.temi) temi += (temi.empty() ? "" : ", ") + t;
@@ -297,6 +397,10 @@ Sintesi SintetizzatoreLlama::riassumi(const Atto& a, IMemoriaBlocchi& memoria) {
             registro::avviso(a.codice + ": " + e.what() + ", riprovo");
         }
     }
+
+    misura_.passoFinito();
+    stato_.fase = Avanzamento::Fase::Finito;
+    mostra(true);
 
     // Il confronto si fa con il testo ORIGINALE completo, non con i riassunti parziali.
     std::string originale = scheda(a);

@@ -74,6 +74,7 @@ bool Motore::preparaSintesi(const Atto& a, Resoconto& r) {
     }
     std::string motivo;
     try {
+        if (suRiassunto_) suRiassunto_(++riassunto_, daRiassumere_);
         registro::info("Riassumo " + a.codice);
         archivio_.salvaSintesi(a.codice, ia_.riassumi(a, archivio_));
         ++r.riassunti;
@@ -151,6 +152,9 @@ void Motore::lavora(Resoconto& r) {
         inviaRiepilogo(codici, r);
         return;
     }
+    riassunto_ = 0;
+    daRiassumere_ = static_cast<int>(std::count_if(codici.begin(), codici.end(),
+                                                   [&](const auto& c) { return !archivio_.leggiSintesi(c); }));
     bool invioAttivo = true;
     for (const auto& codice : codici) {
         const auto a = archivio_.leggi(codice);

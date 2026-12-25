@@ -34,7 +34,7 @@ TEST_CASE("argomenti di llama-server ricavati dalla configurazione") {
     CHECK_THROWS_AS(llama::argomenti(c), ErroreConfigurazione);  // non è un GGUF
     scrivi(c.fileModello, "GGUF....");
 
-    const std::vector<std::string> attesi{"-m",     versoUtf8(c.fileModello), "-c",     "4096",
+    const std::vector<std::string> attesi{"-m",     versoUtf8(c.fileModello), "-c",     "4096", "-b", "512",
                                           "--host", "127.0.0.1",              "--port", "9090"};
     CHECK(llama::argomenti(c) == attesi);
 

@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <map>
 
 #include "Aiuti.h"
@@ -49,6 +50,113 @@ struct Prova {
 };
 
 }  // namespace
+
+namespace {
+
+// Come risponde llama-server con "stream": righe "data:", segnali di vita ":" e "[DONE]" alla fine.
+RispostaHttp aPezzi(const RichiestaHttp& r, const std::string& contenuto, bool completa = true) {
+    std::vector<std::string> righe{
+        R"(data: {"choices":[{"delta":{"role":"assistant","content":null},"finish_reason":null}],"prompt_progress":{"total":1000,"cache":0,"processed":0,"time_ms":0}})",
+        ":",
+        R"(data: {"choices":[{"delta":{"role":"assistant","content":null},"finish_reason":null}],"prompt_progress":{"total":1000,"cache":0,"processed":500,"time_ms":50000}})"};
+    json::Oggetto::Ptr d = new json::Oggetto, s = new json::Oggetto, o = new json::Oggetto, t = new json::Oggetto;
+    d->set("content", contenuto);
+    s->set("delta", d);
+    json::Lista::Ptr l = new json::Lista;
+    l->add(s);
+    t->set("predicted_n", 40);
+    t->set("predicted_per_second", 4.0);
+    o->set("choices", l);
+    o->set("timings", t);
+    righe.push_back("data: " + json::scrivi(o));
+    if (completa) {
+        righe.push_back(R"(data: {"choices":[{"delta":{},"finish_reason":"stop"}]})");
+        righe.push_back("data: [DONE]");
+    }
+    RispostaHttp p{200, "", {}};
+    for (const auto& riga : righe) {
+        p.corpo += riga + "\n\n";
+        if (r.suRiga) r.suRiga(riga);
+    }
+    return p;
+}
+
+}  // namespace
+
+TEST_CASE("sintesi: risposta a pezzi e avanzamento") {
+    HttpFinto h;
+    h.risposta = [](const RichiestaHttp& r) { return aPezzi(r, eFinale(r) ? finale("Novità") : "Parte."); };
+    Configurazione c;
+    c.caratteriPerBlocco = 2000;
+    PoliticaTentativi p;
+    p.massimo = 1;
+    SintetizzatoreLlama ia(h, c, p, [](std::chrono::seconds) {});
+    std::vector<Avanzamento> visti;
+    ia.segui([&](const Avanzamento& a) { visti.push_back(a); });
+    auto a = atto("26G00001", "2026-12-18");
+    a.parti = {{"articolo", "Art. 1", "", std::string(1500, 'a') + "."}, {"articolo", "Art. 2", "", std::string(1500, 'b') + "."}};
+    Memoria m;
+    CHECK(ia.riassumi(a, m).cosaCambia[0] == "Novità");
+    CHECK(testo::contiene(h.richieste[0].corpo, "\"return_progress\":true"));
+
+    REQUIRE(visti.size() > 6);
+    for (std::size_t i = 1; i < visti.size(); ++i) CHECK(visti[i].percento >= visti[i - 1].percento);
+    CHECK(visti.front().parte == 1);
+    CHECK(visti.front().parti == 2);
+    CHECK(visti.front().restano == -1);
+    CHECK(visti.back().fase == Avanzamento::Fase::Finito);
+    CHECK(visti.back().percento == 100);
+    const auto lettura = std::find_if(visti.begin(), visti.end(), [](const auto& x) { return x.letti == 500; });
+    REQUIRE(lettura != visti.end());
+    CHECK(lettura->daLeggere == 1000);
+    CHECK(lettura->velocita == doctest::Approx(10));
+}
+
+TEST_CASE("sintesi: risposta a pezzi interrotta, con errore o ferma") {
+    Prova p;
+    p.http.risposta = [](const RichiestaHttp& r) { return aPezzi(r, finale("Novità"), false); };
+    CHECK_THROWS_AS(p.riassumi(atto("26G00001", "2026-12-18")), ErroreTemporaneo);
+    p.http.risposta = [](const RichiestaHttp&) {
+        return RispostaHttp{200, "data: {\"error\":{\"message\":\"contesto superato\"}}\n\n", {}};
+    };
+    CHECK_THROWS_WITH_AS(p.riassumi(atto("26G00001", "2026-12-18")), doctest::Contains("contesto superato"), ErroreDati);
+    // Arrivano solo segnali di vita: dopo l'attesa massima si rinuncia.
+    p.conf.attesaModelloSecondi = 0;
+    p.http.risposta = [](const RichiestaHttp& r) {
+        r.suRiga(":");
+        return RispostaHttp{200, "", {}};
+    };
+    CHECK_THROWS_WITH_AS(p.riassumi(atto("26G00001", "2026-12-18")), doctest::Contains("notizie"), ErroreTemporaneo);
+}
+
+TEST_CASE("avanzamento: riga per l'interfaccia e stima del tempo") {
+    Avanzamento a;
+    a.atto = "Legge \"1\" è";
+    a.fase = Avanzamento::Fase::Scrittura;
+    a.scritti = 12;
+    a.velocita = 4.5;
+    a.restano = 90;
+    const auto b = leggiRiga(scriviRiga(a));
+    REQUIRE(b);
+    CHECK(b->atto == a.atto);
+    CHECK(b->fase == a.fase);
+    CHECK(b->velocita == doctest::Approx(4.5));
+    CHECK(b->restano == 90);
+    CHECK_FALSE(leggiRiga("Riassumo 26G00001"));
+    CHECK(leggiRiga("@avanzamento {rotta"));
+
+    Misura m;
+    m.comincia({1000, 1000, 500});
+    m.lettura(200, 400, 0, 20000);  // 10 token al secondo, 0,4 token a carattere
+    CHECK(m.percento() == 20);
+    CHECK(m.restano() == -1);
+    m.scrittura(50, 5);
+    m.passoFinito();
+    // Da leggere 400 + 200 token a 10/s, da scrivere 2 volte 50 a 5/s.
+    CHECK(m.restano() == 80);
+    m.passo(2);
+    CHECK(m.percento() == 80);
+}
 
 TEST_CASE("sintesi: campi letti, dato mancante e tema sconosciuto") {
     Prova p;

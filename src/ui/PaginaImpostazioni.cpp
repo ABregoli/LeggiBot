@@ -74,7 +74,7 @@ PaginaImpostazioni::PaginaImpostazioni(int x, int y, int w, int h, std::filesyst
                        PROGRAMMI);
     modello_ = percorso(y, "Modello", "Un file in formato GGUF", "Scegli il modello", "Modelli GGUF\t*.gguf");
     contesto_ = numero(y, "Contesto", "In token, minimo 4096: più è grande, più memoria serve");
-    attesa_ = numero(y, "Attesa massima", "Secondi per ogni risposta: 3600 senza scheda video");
+    attesa_ = numero(y, "Attesa massima", "Secondi di silenzio dell'IA prima di rinunciare");
 
     y += 8;
     auto* fila = new Fl_Group(x + MARGINE, y, w - 2 * MARGINE, 34);

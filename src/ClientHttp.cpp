@@ -136,10 +136,18 @@ RispostaHttp ClientHttpPoco::esegui(const RichiestaHttp& r) {
         out.stato = static_cast<int>(p.getStatus());
         for (const auto& [nome, valore] : p) out.intestazioni[testo::minuscolo(nome)] = valore;
 
+        const auto controllaLunghezza = [&] {
+            if (out.corpo.size() > MASSIMO_RISPOSTA) throw ErroreDati("risposta troppo grande da " + dove);
+        };
+        if (r.suRiga)
+            for (std::string riga; std::getline(in, riga); controllaLunghezza()) {
+                out.corpo += riga + "\n";
+                r.suRiga(riga);
+            }
         char blocco[16384];
         while (in.read(blocco, sizeof blocco) || in.gcount() > 0) {
             out.corpo.append(blocco, static_cast<std::size_t>(in.gcount()));
-            if (out.corpo.size() > MASSIMO_RISPOSTA) throw ErroreDati("risposta troppo grande da " + dove);
+            controllaLunghezza();
         }
         if (p.hasContentLength() && static_cast<Poco::Int64>(out.corpo.size()) < p.getContentLength64())
             throw ErroreTemporaneo("risposta interrotta da " + dove);

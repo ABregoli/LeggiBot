@@ -54,6 +54,7 @@ Ha l'aspetto di Windows 11 e segue il tema chiaro o scuro scelto in Windows. A s
 - **Impostazioni:** canale, `llama-server.exe`, modello, contesto e attesa. Il token resta nella variabile d'ambiente.
 - **Avvia IA / Ferma IA:** accende e spegne `llama-server`. Se non parte, il motivo compare in alto e nel registro. Chiudendo la finestra si spegne anche l'IA avviata da lì.
 - **Prova senza inviare** e **Invia su Telegram:** se l'IA è spenta la accendono e cominciano quando è pronta. L'invio chiede sempre conferma.
+- **Avanzamento:** mentre l'IA riassume si vedono legge e parte in corso, percentuale di testo letto, token letti e scritti, velocità e tempo. Il tempo rimanente è una stima e compare dopo il primo riassunto parziale.
 - **Ferma:** interrompe il lavoro, che poi riprende da dove è arrivato.
 
 Per averla sul desktop: tasto destro su `LeggiBotUI.exe`, **Mostra altre opzioni**, **Invia a**, **Desktop (crea collegamento)**.
@@ -103,7 +104,7 @@ Anche `llama-server` deve essere attivo: puoi metterne un collegamento nella car
 | `modello.url` | Indirizzo di llama-server | `http://127.0.0.1:8080` |
 | `modello.nome` | Nome del modello | `locale` |
 | `modello.caratteri_per_blocco` | Lunghezza massima di ogni parte da riassumere | 12000 |
-| `modello.attesa_secondi` | Attesa massima per una risposta | 900 |
+| `modello.attesa_secondi` | Silenzio massimo dell'IA prima di rinunciare: finché legge o scrive non scade | 900 |
 | `giorni.primo_avvio` | Giorni da recuperare la prima volta | 7 |
 | `giorni.ricontrollo` | Giorni recenti sempre riletti | 3 |
 | `soglia_riepilogo` | Oltre questo numero di arretrati parte un riepilogo | 10 |

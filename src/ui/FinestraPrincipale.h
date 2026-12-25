@@ -2,12 +2,14 @@
 #pragma once
 #include <FL/AB_Nav_Bar.H>
 #include <FL/AB_Toast.H>
+#include <FL/Fl.H>
 #include <FL/Fl_Box.H>
 #include <FL/Fl_Button.H>
 #include <FL/Fl_Double_Window.H>
 #include <FL/Fl_Text_Buffer.H>
 #include <FL/Fl_Text_Display.H>
 
+#include <chrono>
 #include <condition_variable>
 #include <filesystem>
 #include <functional>
@@ -17,6 +19,7 @@
 #include <thread>
 #include <vector>
 
+#include "Avanzamento.h"
 #include "Configurazione.h"
 #include "PaginaImpostazioni.h"
 #include "Processo.h"
@@ -25,6 +28,7 @@ namespace leggibot::ui {
 
 class TabellaLeggi;
 class Icona;
+class Barra;
 
 class FinestraPrincipale : public Fl_Double_Window {
 public:
@@ -43,6 +47,8 @@ private:
     void avvisa(AB_Toast::Type tipo, const std::string& titolo, const std::string& testo);
 
     void ricarica();         // rilegge config.json
+    void mostraAvanzamento(const std::optional<Avanzamento>& a);  // vuoto: nasconde la scheda
+    void scriviAvanzamento();                                     // testi, aggiornati ogni secondo
     void aggiornaElenco();   // rilegge il database
     void mostraAtto();
     void aggiornaComandi();
@@ -78,6 +84,12 @@ private:
     Icona* spia_;
     Fl_Box *testoIa_, *situazione_, *attivita_;
     Fl_Button *interruttoreIa_, *prova_, *invia_, *raccogli_, *verifica_, *ferma_, *apri_;
+    Fl_Group *paginaLeggi_, *aree_, *schedaAvanzamento_;
+    Fl_Box *avanzaTitolo_, *avanzaConto_, *avanzaFase_, *avanzaTempo_, *avanzaPercento_;
+    Barra* barraAvanzamento_;
+    std::optional<Avanzamento> avanzamento_;
+    Fl_Timeout_Handler battito_ = nullptr;
+    std::chrono::steady_clock::time_point inizioAtto_, ultimoAvanzamento_;
     TabellaLeggi* elenco_;
     Fl_Text_Buffer testoDettaglio_, stileDettaglio_, testoRegistro_;
     Fl_Text_Display *dettaglio_, *registro_;

@@ -1,5 +1,7 @@
 // Coordina una esecuzione completa: raccolta, sintesi, invio, avanzamento della data.
 #pragma once
+#include <functional>
+
 #include "Archivio.h"
 #include "Configurazione.h"
 #include "Date.h"
@@ -27,6 +29,9 @@ class Motore {
 public:
     Motore(const Configurazione& c, IFonteAtti& fonte, Archivio& archivio, ISintetizzatore& ia, IPubblicatore& canale);
 
+    // Avvisa quando comincia un riassunto: numero d'ordine e quanti ne servono in tutto.
+    void segui(std::function<void(int, int)> f) { suRiassunto_ = std::move(f); }
+
     void raccogli(date::Giorno oggi, Resoconto& r);
     void lavora(Resoconto& r);
     void avanzaData(date::Giorno oggi);
@@ -49,6 +54,8 @@ private:
     // Primo giorno del periodo per cui la raccolta NON è completa.
     std::optional<date::Giorno> primoIncompleto_;
     std::optional<bool> iaAttiva_;
+    std::function<void(int, int)> suRiassunto_;
+    int riassunto_ = 0, daRiassumere_ = 0;
 };
 
 }  // namespace leggibot

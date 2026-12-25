@@ -44,6 +44,7 @@ Il token del bot va nella variabile d'ambiente LEGGIBOT_TOKEN.
 
 struct Opzioni {
     bool prova = false, soloRaccolta = false, stato = false, verifica = false, aiuto = false;
+    bool avanzamento = false;  // usata dall'interfaccia grafica
     std::filesystem::path config;
 };
 
@@ -56,6 +57,7 @@ Opzioni leggiOpzioni(const std::vector<std::string>& argomenti, const std::files
         else if (a == "--solo-raccolta") o.soloRaccolta = true;
         else if (a == "--stato") o.stato = true;
         else if (a == "--verifica") o.verifica = true;
+        else if (a == "--avanzamento") o.avanzamento = true;
         else if (a == "--aiuto" || a == "--help" || a == "-h") o.aiuto = true;
         else if (a == "--config" && i + 1 < argomenti.size()) o.config = daUtf8(argomenti[++i]);
         else throw ErroreConfigurazione("opzione non riconosciuta: " + a + " (prova --aiuto)");
@@ -157,6 +159,18 @@ int esegui(const std::vector<std::string>& argomenti, const std::filesystem::pat
 
     registro::info(o.prova ? "Avvio in modalità di prova" : "Avvio");
     Motore motore(c, fonte, db, ia, canale);
+    int indice = 0, totale = 0;
+    if (o.avanzamento) {
+        motore.segui([&](int i, int n) {
+            indice = i;
+            totale = n;
+        });
+        ia.segui([&](Avanzamento a) {
+            a.indice = indice;
+            a.totale = totale;
+            std::cout << scriviRiga(a) + "\n";
+        });
+    }
     Resoconto r;
     if (o.soloRaccolta)
         motore.raccogli(date::oggiLocale(), r);

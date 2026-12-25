@@ -31,8 +31,9 @@ std::vector<std::string> argomenti(const Configurazione& c) {
     const auto host = uri.getHost();
     if (host != "127.0.0.1" && host != "localhost")
         throw ErroreConfigurazione("in config.json l'IA è su un altro computer (" + host + "): va avviata lì");
+    // A gruppi di 512 token l'avanzamento della lettura si aggiorna 4 volte più spesso, a parità di velocità.
     // Sempre 127.0.0.1: il server non deve essere raggiungibile dalla rete.
-    return {"-m",     versoUtf8(c.fileModello), "-c",     std::to_string(c.contestoServer),
+    return {"-m",     versoUtf8(c.fileModello), "-c",     std::to_string(c.contestoServer), "-b", "512",
             "--host", "127.0.0.1",              "--port", std::to_string(uri.getPort())};
 }
 

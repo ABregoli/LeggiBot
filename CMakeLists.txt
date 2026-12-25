@@ -37,6 +37,7 @@ endif()
 add_library(leggibot_core STATIC
   src/Archivio.cpp
   src/ArchivioZip.cpp
+  src/Avanzamento.cpp
   src/ClientHttp.cpp
   src/Configurazione.cpp
   src/Date.cpp
