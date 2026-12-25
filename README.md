@@ -157,6 +157,8 @@ cmake --build --preset mie-librerie
 ctest --preset mie-librerie
 ```
 
+Senza preset, per esempio aprendo la cartella in Visual Studio, CMake usa da solo `C:\AB_Project\ABLib` se esiste.
+
 `LeggiBot.exe` è in `build-mie\Release`, con accanto le DLL che gli servono. Per il Debug usa `--config Debug` con POCO e il preset `mie-librerie-debug` per compilare e provare LeggiBot.
 
 | Modulo | Compito |

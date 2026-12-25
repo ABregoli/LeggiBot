@@ -127,3 +127,7 @@ jobs:
       - run: ctest --preset mie-librerie-debug
         env:
           LEGGIBOT_TEST_RETE: "1"
+
+      # Come da Visual Studio senza preset: la cartella delle librerie si trova da sola.
+      - run: cmake -S . -B build-senza-preset -G "Visual Studio 17 2022" -A x64
+      - run: cmake --build build-senza-preset --config Release --parallel

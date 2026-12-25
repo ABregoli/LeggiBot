@@ -8,3 +8,22 @@ dati/
 log/
 *.db
 .env
+
+# File creati da CMake quando si configura direttamente in questa cartella
+/CMakeCache.txt
+/CMakeFiles/
+/CTestTestfile.cmake
+/cmake_install.cmake
+/Testing/
+/Debug/
+/Release/
+/x64/
+/*.dir/
+*.sln
+*.vcxproj
+*.vcxproj.filters
+*.vcxproj.user
+
+# Modelli dell'IA: troppo grandi per GitHub
+/Models/
+*.gguf

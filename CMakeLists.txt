@@ -11,7 +11,12 @@ if(MSVC AND VCPKG_TARGET_TRIPLET STREQUAL "x64-windows-leggibot")
   set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
-set(LEGGIBOT_LIBRERIE "" CACHE PATH "Cartella con poco, sqlite-master e json-develop già compilati (vuota: usa vcpkg)")
+# Senza vcpkg si usano le librerie già compilate in questa cartella, se esiste.
+set(librerie_predefinite "")
+if(WIN32 AND NOT VCPKG_TARGET_TRIPLET AND EXISTS "C:/AB_Project/ABLib/poco")
+  set(librerie_predefinite "C:/AB_Project/ABLib")
+endif()
+set(LEGGIBOT_LIBRERIE "${librerie_predefinite}" CACHE PATH "Cartella con poco, sqlite-master e json-develop già compilati (vuota: usa vcpkg)")
 if(LEGGIBOT_LIBRERIE)
   include(cmake/LibrerieLocali.cmake)
 endif()
