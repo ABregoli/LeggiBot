@@ -1,0 +1,9 @@
+build/
+out/
+.vs/
+vcpkg_installed/
+config.json
+dati/
+log/
+*.db
+.env

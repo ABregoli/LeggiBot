@@ -1,0 +1,105 @@
+#include <doctest/doctest.h>
+
+#include <cstdlib>
+
+#include "Aiuti.h"
+#include "Configurazione.h"
+#include "Registro.h"
+#include "Testo.h"
+
+using namespace prove;
+using std::chrono::seconds;
+
+namespace {
+const std::string TOKEN = "123456789:AAprovaprovaprovaprovaprovaprova12";
+}
+
+TEST_CASE("rete: attese crescenti, poi si rinuncia") {
+    HttpFinto h;
+    h.risposta = [](const RichiestaHttp&) -> RispostaHttp { throw ErroreTemporaneo("giù"); };
+    std::vector<long long> attese;
+    PoliticaTentativi p;
+    p.massimo = 4;
+    CHECK_THROWS_AS(eseguiConTentativi(h, {}, p, [&](seconds s) { attese.push_back(s.count()); }), ErroreTemporaneo);
+    CHECK(h.richieste.size() == 4);
+    CHECK(attese == std::vector<long long>{2, 4, 8});
+}
+
+TEST_CASE("telegram: rispetta retry_after e poi invia") {
+    HttpFinto h;
+    int n = 0;
+    h.risposta = [&](const RichiestaHttp&) {
+        return ++n == 1 ? RispostaHttp{429, R"({"ok":false,"error_code":429,"parameters":{"retry_after":17}})", {}}
+                        : RispostaHttp{200, R"({"ok":true,"result":{"message_id":42}})", {}};
+    };
+    std::vector<long long> attese;
+    PubblicatoreTelegram t(h, TOKEN, "@canale", {}, [&](seconds s) { attese.push_back(s.count()); });
+    CHECK(t.pubblica("<b>ciao</b>") == 42);
+    REQUIRE(attese.size() == 1);
+    CHECK(attese[0] >= 17);
+    CHECK(testo::contiene(h.richieste[1].corpo, "\"parse_mode\":\"HTML\""));
+}
+
+TEST_CASE("telegram: un'attesa troppo lunga rimanda al prossimo avvio") {
+    HttpFinto h;
+    h.risposta = [](const RichiestaHttp&) { return RispostaHttp{429, R"({"ok":false,"parameters":{"retry_after":9000}})", {}}; };
+    PubblicatoreTelegram t(h, TOKEN, "@canale", {}, [](seconds) { FAIL("non deve aspettare"); });
+    CHECK_THROWS_AS(t.pubblica("x"), ErroreTemporaneo);
+    CHECK(h.richieste.size() == 1);
+}
+
+TEST_CASE("telegram: distingue token, canale e messaggio errati") {
+    HttpFinto h;
+    PubblicatoreTelegram t(h, TOKEN, "@canale", {}, [](seconds) {});
+    h.risposta = [](const RichiestaHttp&) { return RispostaHttp{401, R"({"ok":false,"description":"Unauthorized"})", {}}; };
+    CHECK_THROWS_AS(t.pubblica("x"), ErroreConfigurazione);
+    h.risposta = [](const RichiestaHttp&) { return RispostaHttp{400, R"({"ok":false,"description":"Bad Request: chat not found"})", {}}; };
+    CHECK_THROWS_AS(t.pubblica("x"), ErroreConfigurazione);
+    h.risposta = [](const RichiestaHttp&) { return RispostaHttp{400, R"({"ok":false,"description":"Bad Request: can't parse entities"})", {}}; };
+    CHECK_THROWS_AS(t.pubblica("x"), ErroreDati);
+    CHECK_THROWS_AS(t.pubblica(std::string(4097, 'x')), ErroreDati);
+}
+
+TEST_CASE("sicurezza: il token non finisce mai nei messaggi") {
+    registro::nascondi(TOKEN);
+    CHECK(registro::oscura("GET /bot" + TOKEN + "/getMe") == "GET /bot***/getMe");
+    // Porta 1 chiusa: l'errore reale di rete non deve contenere il percorso con il token.
+    ClientHttpPoco http;
+    RichiestaHttp r;
+    r.url = "http://127.0.0.1:1/bot" + TOKEN + "/getMe";
+    r.attesa = seconds(3);
+    try {
+        http.esegui(r);
+        FAIL("la connessione doveva fallire");
+    } catch (const ErroreTemporaneo& e) {
+        CHECK_FALSE(testo::contiene(e.what(), TOKEN));
+    }
+    registro::nascondi("");
+    CHECK(tokenValido(TOKEN));
+    CHECK_FALSE(tokenValido("abc:def"));
+    CHECK_FALSE(tokenValido(TOKEN + "/x"));
+}
+
+// Richiede Internet: si attiva con LEGGIBOT_TEST_RETE=1.
+TEST_CASE("https: i certificati non validi vengono rifiutati") {
+#ifdef _WIN32
+    char* v = nullptr;
+    std::size_t n = 0;
+    _dupenv_s(&v, &n, "LEGGIBOT_TEST_RETE");
+    const bool attivo = v != nullptr;
+    std::free(v);
+#else
+    const bool attivo = std::getenv("LEGGIBOT_TEST_RETE") != nullptr;
+#endif
+    if (!attivo) return;
+    ClientHttpPoco http;
+    RichiestaHttp r;
+    r.url = "https://badssl.com/";
+    CHECK(http.esegui(r).stato == 200);
+    for (const char* u : {"https://expired.badssl.com/", "https://wrong.host.badssl.com/",
+                          "https://self-signed.badssl.com/", "https://untrusted-root.badssl.com/"}) {
+        CAPTURE(u);
+        r.url = u;
+        CHECK_THROWS_AS(http.esegui(r), ErroreTemporaneo);
+    }
+}

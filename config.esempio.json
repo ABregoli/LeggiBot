@@ -1,0 +1,23 @@
+{
+  "canale": "@il_mio_canale",
+  "temi": ["fisco", "casa", "lavoro", "pensioni", "famiglia", "salute", "altro"],
+  "modello": {
+    "url": "http://127.0.0.1:8080",
+    "nome": "locale",
+    "caratteri_per_blocco": 12000,
+    "attesa_secondi": 900
+  },
+  "giorni": {
+    "primo_avvio": 7,
+    "ricontrollo": 3
+  },
+  "soglia_riepilogo": 10,
+  "tentativi": {
+    "rete": 5,
+    "sintesi": 5
+  },
+  "percorsi": {
+    "database": "dati/leggibot.db",
+    "log": "log/leggibot.log"
+  }
+}

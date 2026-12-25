@@ -1,0 +1,70 @@
+name: Windows
+
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      prova_reale:
+        description: "Prova anche con Normattiva reale"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env:
+      VCPKG_ROOT: C:\vcpkg
+      VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}\.vcpkg-cache,readwrite
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Librerie gia compilate
+        uses: actions/cache@v6
+        with:
+          path: .vcpkg-cache
+          key: vcpkg-${{ hashFiles('vcpkg.json', 'triplets/*') }}
+
+      - name: Prepara vcpkg
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force .vcpkg-cache | Out-Null
+          git -C C:\vcpkg fetch --quiet origin
+          $base = (Get-Content vcpkg.json -Raw | ConvertFrom-Json).'builtin-baseline'
+          git -C C:\vcpkg checkout --quiet $base
+          C:\vcpkg\bootstrap-vcpkg.bat -disableMetrics
+
+      - name: Configura
+        run: cmake --preset windows
+
+      - name: Compila
+        run: cmake --build --preset windows
+
+      - name: Test
+        env:
+          LEGGIBOT_TEST_RETE: "1"
+        run: ctest --preset windows
+
+      - name: Prova con Normattiva reale
+        if: github.event_name == 'workflow_dispatch' && inputs.prova_reale
+        shell: pwsh
+        run: ./tests/prova-reale.ps1 -Programma build\Release\LeggiBot.exe
+
+      - name: Prepara il pacchetto
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory pacchetto | Out-Null
+          Copy-Item build\Release\LeggiBot.exe, config.esempio.json, README.md, scripts\installa-attivita.ps1 pacchetto
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: LeggiBot-windows-x64
+          path: pacchetto
+          if-no-files-found: error

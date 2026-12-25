@@ -1,0 +1,129 @@
+# LeggiBot
+
+Raccoglie le nuove leggi italiane, le riassume con un'IA che gira sul tuo PC e le pubblica su un canale Telegram.
+Il programma parte, lavora e si chiude. Se il PC è rimasto spento, al riavvio recupera gli arretrati.
+
+- **Fonte:** API Open Data di [Normattiva](https://dati.normattiva.it), licenza CC BY 4.0
+- **Atti:** leggi, decreti-legge e decreti legislativi
+- **Sistema:** Windows 10 o 11 a 64 bit
+
+> Le sintesi sono automatiche e senza valore legale. L'unico testo ufficiale è quello della Gazzetta Ufficiale.
+
+## Installazione
+
+1. In GitHub apri **Actions**, scegli l'ultima esecuzione riuscita di "Windows" e scarica `LeggiBot-windows-x64`.
+2. Estrai tutto in una cartella tua, per esempio `C:\LeggiBot`.
+3. Copia `config.esempio.json` come `config.json`.
+
+### 1. Telegram
+
+1. In Telegram scrivi a **@BotFather**, usa `/newbot` e conserva il token.
+2. Crea il canale e aggiungi il bot come **amministratore** con il permesso di pubblicare.
+3. In `config.json` scrivi il nome del canale, per esempio `"canale": "@mio_canale"`. Per un canale privato usa l'id numerico tra virgolette, per esempio `"-1001234567890"`.
+4. Salva il token in una variabile d'ambiente: menu Start, "Modifica le variabili di ambiente per l'account", **Nuova**, nome `LEGGIBOT_TOKEN`, valore il token. Poi riapri il terminale.
+
+Il token non va mai in `config.json`: se lo trova lì, il programma si ferma.
+
+### 2. IA locale
+
+1. Scarica llama.cpp per Windows dalle [versioni ufficiali](https://github.com/ggml-org/llama.cpp/releases).
+2. Scarica un modello in formato GGUF, di tipo "instruct" e capace in italiano. Più è grande, migliori sono le sintesi e più memoria serve.
+3. Avvia il server:
+
+```
+llama-server.exe -m C:\modelli\modello.gguf -c 16384 --host 127.0.0.1 --port 8080
+```
+
+Il contesto (`-c`) dovrebbe essere almeno 8192. Se il modello ne ha meno, LeggiBot usa blocchi di testo più piccoli.
+
+### 3. Controllo
+
+```
+LeggiBot.exe --verifica
+LeggiBot.exe --prova
+```
+
+Il primo comando controlla Normattiva, llama-server e Telegram. Il secondo fa tutto, ma stampa i messaggi a schermo senza inviarli.
+
+## Comandi
+
+| Comando | Effetto |
+|---|---|
+| `LeggiBot.exe` | Raccoglie, riassume e invia |
+| `--prova` | Stampa i messaggi senza inviarli |
+| `--solo-raccolta` | Scarica gli atti nel database e si ferma |
+| `--stato` | Mostra ultima data completata e atti in sospeso |
+| `--verifica` | Controlla i collegamenti senza inviare nulla |
+| `--config FILE` | Usa un altro file di configurazione |
+
+Codici di uscita: `0` tutto bene, `1` qualcosa da riprovare, `2` configurazione da correggere.
+
+## Esecuzione automatica
+
+Dalla cartella del programma:
+
+```
+powershell -ExecutionPolicy Bypass -File installa-attivita.ps1
+```
+
+Crea l'attività "LeggiBot": parte 2 minuti dopo l'accesso e poi ogni 4 ore. Se compare "Accesso negato", ripeti da un PowerShell aperto come amministratore. Per toglierla aggiungi `-Rimuovi`.
+
+A mano, nell'**Utilità di pianificazione**:
+
+1. **Crea attività**, nome "LeggiBot", "Esegui solo se l'utente è connesso".
+2. **Attivazione:** una nuova "All'accesso", ritardo 2 minuti. Una seconda "Una volta", ripetuta ogni 4 ore a tempo indeterminato.
+3. **Azione:** avvio di `C:\LeggiBot\LeggiBot.exe`, cartella "Inizio" `C:\LeggiBot`.
+4. **Impostazioni:** "Esegui l'attività appena possibile se un avvio pianificato non viene eseguito" e "Non avviare una nuova istanza".
+
+Anche `llama-server` deve essere attivo: puoi metterne un collegamento nella cartella di avvio (`Win+R`, `shell:startup`). Se è spento, LeggiBot scarica gli atti e li riassume alla volta successiva.
+
+## Configurazione
+
+| Campo | Significato | Predefinito |
+|---|---|---|
+| `canale` | Canale Telegram | |
+| `temi` | Temi tra cui scegliere; "altro" c'è sempre | 7 temi |
+| `modello.url` | Indirizzo di llama-server | `http://127.0.0.1:8080` |
+| `modello.nome` | Nome del modello | `locale` |
+| `modello.caratteri_per_blocco` | Lunghezza massima di ogni parte da riassumere | 12000 |
+| `modello.attesa_secondi` | Attesa massima per una risposta | 900 |
+| `giorni.primo_avvio` | Giorni da recuperare la prima volta | 7 |
+| `giorni.ricontrollo` | Giorni recenti sempre riletti | 3 |
+| `soglia_riepilogo` | Oltre questo numero di arretrati parte un riepilogo | 10 |
+| `tentativi.rete` | Tentativi per ogni richiesta | 5 |
+| `tentativi.sintesi` | Fallimenti dell'IA prima di pubblicare senza sintesi | 5 |
+| `percorsi.database`, `percorsi.log` | Relativi alla cartella di `config.json` | `dati/`, `log/` |
+
+Nei percorsi usa `/` oppure `\\`.
+
+## Come si comporta
+
+- **Un giorno è completato** solo quando è passato e tutti i suoi atti sono stati inviati. Un atto in errore ferma la data, non gli altri invii.
+- **Nessun duplicato:** ogni atto è riconosciuto dal codice redazionale. Unica eccezione: se il PC si spegne nell'istante tra l'invio e la conferma di Telegram, quel messaggio può ripetersi.
+- **Più di 10 arretrati:** parte solo il riepilogo con titoli e link, senza sintesi singole.
+- **"Da verificare":** compare quando un importo, una data, una percentuale o un altro numero della sintesi non si trova nel testo originale. Non garantisce che il resto sia corretto.
+- **IA spenta:** nessun atto va perso e nessun tentativo viene consumato.
+- **Log:** in `log/leggibot.log`, con rotazione. Il token non vi compare mai.
+
+## Compilazione
+
+Servono Visual Studio 2022 con "Sviluppo di applicazioni desktop con C++", CMake e [vcpkg](https://github.com/microsoft/vcpkg), con la variabile `VCPKG_ROOT` impostata.
+
+```
+cmake --preset windows
+cmake --build --preset windows
+ctest --preset windows
+```
+
+La prima volta vcpkg compila le librerie e richiede diversi minuti.
+
+| Modulo | Compito |
+|---|---|
+| `IFonteAtti`, `FonteNormattiva` | Raccolta degli atti; per cambiare fonte basta una nuova implementazione |
+| `Archivio` | Database SQLite |
+| `Motore` | Recupero, stati e avanzamento della data |
+| `DivisoreTesto`, `Sintetizzatore`, `Verificatore` | Divisione, sintesi e controllo dei numeri |
+| `Messaggi`, `Pubblicatore` | Messaggi e invio, oppure stampa in prova |
+| `ClientHttp` | HTTPS con certificati sempre verificati e nuovi tentativi |
+
+Su GitHub Actions la compilazione e i test partono a ogni modifica. La prova con Normattiva reale si avvia a mano: **Actions**, "Windows", **Run workflow**.

@@ -1,0 +1,12 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "leggibot",
+  "version": "1.0.0",
+  "description": "Nuove leggi italiane riassunte da un'IA locale e pubblicate su Telegram",
+  "builtin-baseline": "9eec002df1cd109f8f104cd966a763daf9751489",
+  "dependencies": [
+    { "name": "poco", "default-features": false, "features": ["json", "net", "netssl", "util"] },
+    "sqlite3",
+    "doctest"
+  ]
+}

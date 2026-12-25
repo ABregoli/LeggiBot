@@ -1,0 +1,197 @@
+// LeggiBot: raccoglie le nuove leggi italiane, le riassume con un'IA locale
+// e le pubblica su un canale Telegram. Parte, lavora e si chiude.
+#include <iostream>
+#include <string>
+#include <vector>
+
+#include "Archivio.h"
+#include "ClientHttp.h"
+#include "Configurazione.h"
+#include "Errori.h"
+#include "FonteNormattiva.h"
+#include "IstanzaUnica.h"
+#include "Messaggi.h"
+#include "Motore.h"
+#include "Pubblicatore.h"
+#include "Registro.h"
+#include "Sintetizzatore.h"
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+using namespace leggibot;
+
+namespace {
+
+// Codici di uscita, utili nell'Utilità di pianificazione.
+enum Uscita { OK = 0, PROBLEMI = 1, CONFIGURAZIONE = 2 };
+
+const char* AIUTO = R"(LeggiBot - nuove leggi italiane su Telegram
+
+Uso: LeggiBot [opzioni]
+  (nessuna opzione)   raccoglie, riassume e invia
+  --prova             come sopra, ma stampa i messaggi a schermo senza inviarli
+  --solo-raccolta     scarica gli atti nel database e si ferma
+  --stato             mostra la situazione del database
+  --verifica          controlla Normattiva, llama-server e Telegram senza inviare nulla
+  --config FILE       usa un altro file di configurazione
+  --aiuto             mostra questo testo
+
+Il token del bot va nella variabile d'ambiente LEGGIBOT_TOKEN.
+)";
+
+struct Opzioni {
+    bool prova = false, soloRaccolta = false, stato = false, verifica = false, aiuto = false;
+    std::filesystem::path config;
+};
+
+Opzioni leggiOpzioni(const std::vector<std::string>& argomenti, const std::filesystem::path& cartella) {
+    Opzioni o;
+    o.config = cartella / "config.json";
+    for (std::size_t i = 0; i < argomenti.size(); ++i) {
+        const auto& a = argomenti[i];
+        if (a == "--prova") o.prova = true;
+        else if (a == "--solo-raccolta") o.soloRaccolta = true;
+        else if (a == "--stato") o.stato = true;
+        else if (a == "--verifica") o.verifica = true;
+        else if (a == "--aiuto" || a == "--help" || a == "-h") o.aiuto = true;
+        else if (a == "--config" && i + 1 < argomenti.size()) o.config = daUtf8(argomenti[++i]);
+        else throw ErroreConfigurazione("opzione non riconosciuta: " + a + " (prova --aiuto)");
+    }
+    return o;
+}
+
+void mostraStato(const Archivio& db) {
+    const auto c = db.conteggi();
+    const auto u = db.ultimaDataCompletata();
+    std::cout << "Ultima data completata: " << (u ? date::italiana(date::iso(*u)) : "nessuna") << "\n"
+              << "Scaricati, da riassumere: " << c.scaricati << "\n"
+              << "Riassunti, da inviare:    " << c.riassunti << "\n"
+              << "Inviati:                  " << c.inviati << "\n"
+              << "In errore:                " << c.errori << "\n";
+    for (const auto& codice : db.inSospeso()) {
+        const auto a = db.leggi(codice);
+        const auto s = db.stato(codice);
+        std::cout << "  " << codice << "  " << messaggi::intestazioneAtto(*a) << "  [" << nomeStato(s.stato) << "]"
+                  << (s.ultimoErrore.empty() ? "" : " " + s.ultimoErrore) << "\n";
+    }
+}
+
+int verifica(const Configurazione& c, IClientHttp& http, const std::string& token) {
+    PoliticaTentativi una;
+    una.massimo = 1;
+    bool bene = true;
+    const auto controlla = [&](const std::string& nome, const auto& azione) {
+        try {
+            const std::string esito = azione();
+            std::cout << nome << ": " << esito << "\n";
+        } catch (const std::exception& e) {
+            bene = false;
+            std::cout << nome << ": ERRORE, " << registro::oscura(e.what()) << "\n";
+        }
+    };
+    controlla("Normattiva", [&] {
+        RichiestaHttp r;
+        r.url = std::string(FonteNormattiva::INDIRIZZO) + "/tipologiche/estensioni";
+        const auto s = eseguiConTentativi(http, r, una, pausaReale).stato;
+        if (s != 200) throw ErroreDati("risposta HTTP " + std::to_string(s));
+        return std::string("raggiungibile");
+    });
+    controlla("llama-server", [&] {
+        if (!SintetizzatoreLlama(http, c, una, pausaReale).disponibile()) throw ErroreTemporaneo("non risponde");
+        return "attivo su " + c.urlModello;
+    });
+    controlla("Telegram", [&] {
+        if (token.empty()) throw ErroreConfigurazione("manca LEGGIBOT_TOKEN");
+        return "token valido, bot @" + PubblicatoreTelegram(http, token, c.canale, una, pausaReale).nomeBot();
+    });
+    return bene ? OK : PROBLEMI;
+}
+
+int esegui(const std::vector<std::string>& argomenti, const std::filesystem::path& cartella) {
+    const auto o = leggiOpzioni(argomenti, cartella);
+    if (o.aiuto) {
+        std::cout << AIUTO;
+        return OK;
+    }
+    const auto c = leggiConfigurazione(o.config);
+    const auto token = leggiToken();
+    registro::nascondi(token);
+
+    auto fileBlocco = c.database;
+    fileBlocco += ".lock";
+    const IstanzaUnica istanza(fileBlocco);
+    if (!istanza.ottenuta()) {
+        std::cout << "LeggiBot è già in esecuzione: esco.\n";
+        return OK;
+    }
+    registro::avvia(c.log);
+
+    ClientHttpPoco http;
+    if (o.verifica) return verifica(c, http, token);
+
+    Archivio db(c.database);
+    if (o.stato) {
+        mostraStato(db);
+        return OK;
+    }
+
+    if (!o.prova && !o.soloRaccolta) {
+        if (token.empty()) throw ErroreConfigurazione("manca la variabile d'ambiente LEGGIBOT_TOKEN (oppure usa --prova)");
+        if (!tokenValido(token)) throw ErroreConfigurazione("LEGGIBOT_TOKEN non ha la forma di un token di Telegram");
+        if (c.canale.empty() || c.canale == "@il_mio_canale")
+            throw ErroreConfigurazione("scrivi il tuo canale in config.json, campo \"canale\"");
+    }
+
+    PoliticaTentativi tentativi;
+    tentativi.massimo = c.tentativiRete;
+    FonteNormattiva fonte(http, tentativi, pausaReale, std::chrono::seconds(c.attesaEsportazioneSecondi));
+    SintetizzatoreLlama ia(http, c, tentativi, pausaReale);
+    PubblicatoreTelegram telegram(http, token, c.canale, tentativi, pausaReale);
+    PubblicatoreSchermo schermo(std::cout);
+    IPubblicatore& canale = o.prova ? static_cast<IPubblicatore&>(schermo) : telegram;
+
+    registro::info(o.prova ? "Avvio in modalità di prova" : "Avvio");
+    Motore motore(c, fonte, db, ia, canale);
+    Resoconto r;
+    if (o.soloRaccolta)
+        motore.raccogli(date::oggiLocale(), r);
+    else
+        r = motore.esegui(date::oggiLocale());
+    registro::info("Fine: " + std::to_string(r.nuovi) + " nuovi, " + std::to_string(r.riassunti) + " riassunti, " +
+                   std::to_string(r.inviati) + " inviati" + (r.problemi ? ", con problemi" : ""));
+    return r.problemi ? PROBLEMI : OK;
+}
+
+int proteggi(const std::vector<std::string>& argomenti, const std::filesystem::path& cartella) {
+    int uscita = PROBLEMI;
+    try {
+        uscita = esegui(argomenti, cartella);
+    } catch (const ErroreConfigurazione& e) {
+        std::cerr << "Configurazione: " << registro::oscura(e.what()) << "\n";
+        uscita = CONFIGURAZIONE;
+    } catch (const std::exception& e) {
+        registro::errore(std::string("Errore imprevisto: ") + e.what());
+    }
+    registro::chiudi();
+    return uscita;
+}
+
+}  // namespace
+
+#ifdef _WIN32
+int wmain(int argc, wchar_t** argv) {
+    SetConsoleOutputCP(CP_UTF8);
+    std::vector<std::string> argomenti;
+    for (int i = 1; i < argc; ++i) argomenti.push_back(versoUtf8(std::filesystem::path(argv[i])));
+    // Cartella dell'eseguibile: l'Utilità di pianificazione può partire da System32.
+    std::wstring percorso(32768, L'\0');
+    percorso.resize(GetModuleFileNameW(nullptr, percorso.data(), static_cast<DWORD>(percorso.size())));
+    return proteggi(argomenti, std::filesystem::path(percorso).parent_path());
+}
+#else
+int main(int argc, char** argv) {
+    return proteggi({argv + 1, argv + argc}, std::filesystem::absolute(argv[0]).parent_path());
+}
+#endif
