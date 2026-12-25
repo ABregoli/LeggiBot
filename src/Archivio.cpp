@@ -299,6 +299,14 @@ std::vector<std::string> Archivio::inSospeso() const {
     return r;
 }
 
+std::vector<std::string> Archivio::elenco(int massimo) const {
+    Comando c(db_, "SELECT codice FROM atto ORDER BY data_pubblicazione DESC,codice DESC LIMIT ?");
+    c.con(static_cast<long long>(massimo));
+    std::vector<std::string> r;
+    while (c.riga()) r.push_back(c.testo(0));
+    return r;
+}
+
 bool Archivio::giornoConSospesi(const std::string& data) const {
     Comando c(db_, "SELECT 1 FROM atto WHERE data_pubblicazione=? AND stato<>'inviato' LIMIT 1");
     c.con(data);

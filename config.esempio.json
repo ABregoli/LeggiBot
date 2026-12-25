@@ -5,7 +5,10 @@
     "url": "http://127.0.0.1:8080",
     "nome": "locale",
     "caratteri_per_blocco": 12000,
-    "attesa_secondi": 900
+    "attesa_secondi": 900,
+    "server": "",
+    "file": "",
+    "contesto": 8192
   },
   "giorni": {
     "primo_avvio": 7,

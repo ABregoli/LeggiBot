@@ -15,6 +15,11 @@ struct Configurazione {
     int caratteriPerBlocco = 12000;
     int attesaModelloSecondi = 900;
 
+    // Servono solo all'interfaccia grafica, per avviare llama-server.
+    std::filesystem::path programmaServer;  // llama-server.exe
+    std::filesystem::path fileModello;      // modello .gguf
+    int contestoServer = 8192;
+
     int giorniPrimoAvvio = 7;
     int giorniRicontrollo = 3;
     int sogliaRiepilogo = 10;
@@ -30,6 +35,16 @@ struct Configurazione {
 // I percorsi relativi partono dalla cartella di config.json.
 // Lancia ErroreConfigurazione con un messaggio leggibile.
 Configurazione leggiConfigurazione(const std::filesystem::path& file);
+
+// I campi che si cambiano dalla finestra delle impostazioni.
+struct Impostazioni {
+    std::string canale;
+    std::string programmaServer, fileModello;
+    int contestoServer = 8192;
+    int attesaModelloSecondi = 900;
+};
+// Aggiorna solo questi campi e lascia intatti gli altri. Crea il file se manca.
+void salvaImpostazioni(const std::filesystem::path& file, const Impostazioni& i);
 
 // Legge LEGGIBOT_TOKEN. Stringa vuota se manca.
 std::string leggiToken();

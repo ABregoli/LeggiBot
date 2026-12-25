@@ -34,22 +34,26 @@ void testoSePresente(const json::Oggetto::Ptr& o, const std::string& chiave, std
     if (!v.empty()) dove = v;
 }
 
-}  // namespace
-
-Configurazione leggiConfigurazione(const std::filesystem::path& file) {
+json::Oggetto::Ptr apri(const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary);
     if (!in) throw ErroreConfigurazione("non riesco ad aprire " + versoUtf8(file));
     std::string contenuto(std::istreambuf_iterator<char>(in), {});
     // Il Blocco note può aggiungere un BOM all'inizio del file.
     if (contenuto.rfind("\xEF\xBB\xBF", 0) == 0) contenuto.erase(0, 3);
-
-    json::Oggetto::Ptr o;
     try {
-        o = json::oggetto(contenuto);
-    } catch (const ErroreDati&) {
+        // Conserva l'ordine dei campi, per non rimescolare il file quando lo si riscrive.
+        Poco::JSON::Parser p(new Poco::JSON::ParseHandler(true));
+        return p.parse(contenuto).extract<json::Oggetto::Ptr>();
+    } catch (const std::exception&) {
         throw ErroreConfigurazione(
             "config.json non è un JSON valido. Nei percorsi usa / oppure \\\\ al posto della singola \\");
     }
+}
+
+}  // namespace
+
+Configurazione leggiConfigurazione(const std::filesystem::path& file) {
+    const auto o = apri(file);
     if (o->has("token") || o->has("telegram_token"))
         throw ErroreConfigurazione("togli il token da config.json: va solo nella variabile LEGGIBOT_TOKEN");
 
@@ -92,7 +96,41 @@ Configurazione leggiConfigurazione(const std::filesystem::path& file) {
     const auto base = std::filesystem::absolute(file).parent_path();
     c.database = base / daUtf8(db);
     c.log = base / daUtf8(log);
+
+    if (const auto m = o->getObject("modello")) {
+        std::string server, modello;
+        testoSePresente(m, "server", server);
+        testoSePresente(m, "file", modello);
+        if (!server.empty()) c.programmaServer = (base / daUtf8(server)).lexically_normal();
+        if (!modello.empty()) c.fileModello = (base / daUtf8(modello)).lexically_normal();
+        c.contestoServer = limitato(m, "contesto", c.contestoServer, 4096, 1048576);
+    }
     return c;
+}
+
+void salvaImpostazioni(const std::filesystem::path& file, const Impostazioni& i) {
+    json::Oggetto::Ptr o = std::filesystem::exists(file)
+                               ? apri(file)
+                               : json::Oggetto::Ptr(new json::Oggetto(Poco::JSON_PRESERVE_KEY_ORDER));
+    auto m = o->getObject("modello");
+    if (!m) m = new json::Oggetto(Poco::JSON_PRESERVE_KEY_ORDER);
+    m->set("server", i.programmaServer);
+    m->set("file", i.fileModello);
+    m->set("contesto", i.contestoServer);
+    m->set("attesa_secondi", i.attesaModelloSecondi);
+    o->set("canale", i.canale);
+    o->set("modello", m);
+
+    // Prima si scrive accanto e poi si sostituisce: un'interruzione non lascia un file a metà.
+    auto provvisorio = file;
+    provvisorio += ".tmp";
+    {
+        std::ofstream out(provvisorio, std::ios::binary | std::ios::trunc);
+        o->stringify(out, 2);
+        out << "\n";
+        if (!out.flush()) throw ErroreConfigurazione("non riesco a scrivere " + versoUtf8(file));
+    }
+    std::filesystem::rename(provvisorio, file);
 }
 
 std::string leggiToken() {

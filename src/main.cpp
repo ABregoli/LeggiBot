@@ -110,6 +110,8 @@ int verifica(const Configurazione& c, IClientHttp& http, const std::string& toke
 }
 
 int esegui(const std::vector<std::string>& argomenti, const std::filesystem::path& cartella) {
+    // L'interfaccia grafica legge l'uscita mentre il programma lavora: niente attese nel buffer.
+    std::cout << std::unitbuf;
     const auto o = leggiOpzioni(argomenti, cartella);
     if (o.aiuto) {
         std::cout << AIUTO;

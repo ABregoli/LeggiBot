@@ -45,8 +45,10 @@ add_library(leggibot_core STATIC
   src/IstanzaUnica.cpp
   src/Messaggi.cpp
   src/Motore.cpp
+  src/Processo.cpp
   src/Pubblicatore.cpp
   src/Registro.cpp
+  src/ServerLlama.cpp
   src/Sintetizzatore.cpp
   src/Testo.cpp
   src/Verificatore.cpp)
@@ -68,12 +70,30 @@ if(LEGGIBOT_LIBRERIE)
   leggibot_copia_dll(LeggiBot)
 endif()
 
+# Interfaccia grafica: si compila solo se c'è FLTK. Il programma a riga di comando non ne dipende.
+find_package(FLTK CONFIG QUIET)
+if(TARGET fltk::fltk)
+  add_executable(LeggiBotUI WIN32
+    src/ui/main_ui.cpp
+    src/ui/FinestraImpostazioni.cpp
+    src/ui/FinestraPrincipale.cpp)
+  target_link_libraries(LeggiBotUI PRIVATE leggibot_core fltk::fltk)
+  # La finestra avvia LeggiBot, che deve quindi esistere nella stessa cartella.
+  add_dependencies(LeggiBotUI LeggiBot)
+  if(LEGGIBOT_LIBRERIE)
+    leggibot_copia_dll(LeggiBotUI)
+  endif()
+else()
+  message(STATUS "FLTK non trovata: l'interfaccia grafica non viene compilata")
+endif()
+
 enable_testing()
 add_executable(leggibot_test
   tests/test_main.cpp
   tests/test_fonte.cpp
   tests/test_motore.cpp
   tests/test_rete.cpp
+  tests/test_server.cpp
   tests/test_sintesi.cpp
   tests/test_testo.cpp
   tests/test_verificatore.cpp)

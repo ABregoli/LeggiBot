@@ -133,11 +133,55 @@ jobs:
           path: C:\AB_Project\ABLib\poco
           key: poco-b7d3bdaea-1
 
+      - name: FLTK gia compilata
+        id: fltk
+        uses: actions/cache@v6
+        with:
+          path: C:\AB_Project\ABLib\fltk-1.4.2_VS2022_X64
+          key: fltk-a4b9c2975-1
+
+      - name: FLTK nella cartella dei sorgenti
+        if: steps.fltk.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $f = "C:\AB_Project\ABLib\fltk-1.4.2_VS2022_X64\fltk-1.4.2_VS2022_X64"
+          git init --quiet $f
+          git -C $f fetch --quiet --depth 1 https://github.com/fltk/fltk a4b9c2975a2d67435300e3f96a02c751dc458a04
+          git -C $f checkout --quiet FETCH_HEAD
+          cmake -S $f -B $f -G "Visual Studio 17 2022" -A x64 -DFLTK_BUILD_TEST=OFF -DFLTK_BUILD_FLUID=OFF -DFLTK_BUILD_FLTK_OPTIONS=OFF -DFLTK_BUILD_GL=OFF
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($c in "Release", "Debug") {
+            cmake --build $f --config $c --parallel
+            if ($LASTEXITCODE) { exit 1 }
+          }
+
       - run: cmake --preset mie-librerie
       - run: cmake --build --preset mie-librerie
       - run: ctest --preset mie-librerie
         env:
           LEGGIBOT_TEST_RETE: "1"
+      # La finestra deve aprirsi e restare aperta con le DLL copiate accanto.
+      - name: Apre l'interfaccia grafica
+        shell: pwsh
+        run: |
+          $p = Start-Process build-mie\Release\LeggiBotUI.exe -PassThru
+          Start-Sleep 8
+          $p.Refresh()
+          if ($p.HasExited) { throw "LeggiBotUI si e chiuso, codice $($p.ExitCode)" }
+          "Titolo della finestra: $($p.MainWindowTitle)"
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $b = New-Object System.Drawing.Bitmap $s.Width, $s.Height
+          [System.Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size)
+          $b.Save("$PWD\finestra.png")
+          Stop-Process $p
+          if ($p.MainWindowTitle -ne "LeggiBot") { throw "finestra non trovata" }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: finestra
+          path: finestra.png
+
       - run: cmake --build --preset mie-librerie-debug
       - run: ctest --preset mie-librerie-debug
         env:

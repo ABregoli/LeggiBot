@@ -4,6 +4,7 @@ file(TO_CMAKE_PATH "${LEGGIBOT_LIBRERIE}" LEGGIBOT_LIBRERIE)
 
 set(LEGGIBOT_POCO "${LEGGIBOT_LIBRERIE}/poco" CACHE PATH "Cartella di POCO, compilato al suo interno")
 set(LEGGIBOT_SQLITE "${LEGGIBOT_LIBRERIE}/sqlite-master/sqlite-master" CACHE PATH "Cartella di SQLite")
+set(LEGGIBOT_FLTK "${LEGGIBOT_LIBRERIE}/fltk-1.4.2_VS2022_X64/fltk-1.4.2_VS2022_X64" CACHE PATH "Cartella di FLTK, compilata al suo interno")
 set(LEGGIBOT_DOCTEST "${LEGGIBOT_LIBRERIE}/json-develop/tests/thirdparty" CACHE PATH "Cartella che contiene doctest/doctest.h")
 
 # POCO: i file di configurazione stanno in "Poco" se è compilato nella cartella dei
@@ -26,6 +27,11 @@ set(Poco_DIR "${LEGGIBOT_POCO_CONFIG}" CACHE PATH "Configurazione di POCO" FORCE
 # Un POCO installato lo copia insieme agli altri, uno usato dai sorgenti non lo espone.
 if(EXISTS "${LEGGIBOT_POCO}/dependencies/tessil/include/Poco/ordered_map.h")
   include_directories(SYSTEM "${LEGGIBOT_POCO}/dependencies/tessil/include")
+endif()
+
+# FLTK è facoltativa: senza, manca solo l'interfaccia grafica.
+if(EXISTS "${LEGGIBOT_FLTK}/FLTKConfig.cmake")
+  set(FLTK_DIR "${LEGGIBOT_FLTK}" CACHE PATH "Configurazione di FLTK" FORCE)
 endif()
 
 # SQLite: find_package(SQLite3) usa queste due variabili.

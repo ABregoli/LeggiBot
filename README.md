@@ -45,6 +45,17 @@ LeggiBot.exe --prova
 
 Il primo comando controlla Normattiva, llama-server e Telegram. Il secondo fa tutto, ma stampa i messaggi a schermo senza inviarli.
 
+## Interfaccia grafica
+
+`LeggiBotUI.exe` fa le stesse cose da una finestra. Va tenuto nella stessa cartella di `LeggiBot.exe`, con cui condivide `config.json` e database.
+
+- **Impostazioni:** canale, `llama-server.exe`, modello, contesto e attesa. Il token resta nella variabile d'ambiente.
+- **Avvia IA / Ferma IA:** accende e spegne `llama-server`. Se non parte, il motivo compare in alto e nel registro. Chiudendo la finestra si spegne anche l'IA avviata da lì.
+- **Prova senza inviare** e **Invia su Telegram:** se l'IA è spenta la accendono e cominciano quando è pronta. L'invio chiede sempre conferma.
+- **Ferma:** interrompe il lavoro, che poi riprende da dove è arrivato.
+
+L'attività pianificata continua a usare `LeggiBot.exe` e non accende l'IA: per i riassunti automatici `llama-server` deve essere già attivo.
+
 ## Comandi
 
 | Comando | Effetto |
@@ -133,12 +144,13 @@ Se qualcosa va storto con POCO, cancella la cartella `build` e ripeti: la config
 
 ### Usare le proprie librerie
 
-Il preset `mie-librerie` non usa vcpkg: prende POCO, SQLite e doctest da `C:\AB_Project\ABLib`.
+Il preset `mie-librerie` non usa vcpkg: prende POCO, SQLite, FLTK e doctest da `C:\AB_Project\ABLib`.
 
 | Libreria | Dove la cerca | Per cambiarla |
 |---|---|---|
 | POCO | `poco` | `-DLEGGIBOT_POCO=...` |
 | SQLite | `sqlite-master\sqlite-master` | `-DLEGGIBOT_SQLITE=...` |
+| FLTK (facoltativa) | `fltk-1.4.2_VS2022_X64\fltk-1.4.2_VS2022_X64` | `-DLEGGIBOT_FLTK=...` |
 | doctest | `json-develop\tests\thirdparty` | `-DLEGGIBOT_DOCTEST=...` |
 
 POCO deve avere `NetSSL_Win`, il modulo HTTPS di Windows, che di norma è spento. Si aggiunge una volta sola:
@@ -169,6 +181,7 @@ Senza preset, per esempio aprendo la cartella in Visual Studio, CMake usa da sol
 | `Archivio` | Database SQLite |
 | `Motore` | Recupero, stati e avanzamento della data |
 | `DivisoreTesto`, `Sintetizzatore`, `Verificatore` | Divisione, sintesi e controllo dei numeri |
+| `ui/`, `Processo`, `ServerLlama` | Interfaccia grafica e avvio di llama-server |
 | `Messaggi`, `Pubblicatore` | Messaggi e invio, oppure stampa in prova |
 | `ClientHttp` | HTTPS con certificati sempre verificati e nuovi tentativi |
 

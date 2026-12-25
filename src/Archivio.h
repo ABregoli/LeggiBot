@@ -39,6 +39,8 @@ public:
 
     // Codici degli atti non ancora inviati, dal più vecchio al più recente.
     std::vector<std::string> inSospeso() const;
+    // Codici di tutti gli atti, dal più recente.
+    std::vector<std::string> elenco(int massimo) const;
     bool giornoConSospesi(const std::string& data) const;
 
     void salvaSintesi(const std::string& codice, const Sintesi& s);  // passa a "riassunto"
