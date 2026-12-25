@@ -135,6 +135,26 @@ TEST_CASE("processo: righe, codice di uscita e arresto") {
     CHECK(finito);
 }
 
+TEST_CASE("motore dell'IA: locale se non detto, remoto con indirizzo, mai la chiave nel file") {
+    Cartella d;
+    const auto f = d.percorso / "config.json";
+    scrivi(f, "{}");
+    CHECK_FALSE(leggiConfigurazione(f).iaRemota);
+    Impostazioni i;
+    i.iaRemota = true;
+    i.urlRemoto = "https://ia.esempio.it/";
+    i.modelloRemoto = "grande";
+    salvaImpostazioni(f, i);
+    const auto c = leggiConfigurazione(f);
+    CHECK(c.iaRemota);
+    CHECK(c.urlRemoto == "https://ia.esempio.it");
+    CHECK(c.modelloRemoto == "grande");
+    scrivi(f, R"({"modello":{"motore":"altro"}})");
+    CHECK_THROWS_AS(leggiConfigurazione(f), ErroreConfigurazione);
+    scrivi(f, R"({"modello":{"remoto":{"chiave":"x"}}})");
+    CHECK_THROWS_AS(leggiConfigurazione(f), ErroreConfigurazione);
+}
+
 TEST_CASE("elenco: gli atti più recenti per primi") {
     Cartella d;
     Archivio a(d.percorso / "x.db");

@@ -1,6 +1,7 @@
 // Pagina per scegliere canale, llama-server e modello.
 #pragma once
 #include <FL/Fl_Box.H>
+#include <FL/Fl_Choice.H>
 #include <FL/Fl_Group.H>
 #include <FL/Fl_Input.H>
 #include <FL/Fl_Int_Input.H>
@@ -24,6 +25,7 @@ public:
 
 private:
     Fl_Group* scheda(int& y, const char* titolo, const char* descrizione);
+    Fl_Input* scritta(int& y, const char* titolo, const char* descrizione);
     Fl_Input* percorso(int& y, const char* titolo, const char* descrizione, const char* finestra, const char* filtro);
     Fl_Int_Input* numero(int& y, const char* titolo, const char* descrizione);
     void sezione(int& y, const char* titolo);
@@ -36,7 +38,10 @@ private:
     std::vector<std::string> caricati_;
     bool leggibile_ = true;  // falso se config.json contiene errori
     Fl_Box* token_;
-    Fl_Input *canale_, *server_, *modello_;
+    void mostraMotore();  // solo i campi del motore scelto
+    Fl_Choice* motore_;
+    std::vector<Fl_Group*> schedeLocali_, schedeRemote_;
+    Fl_Input *canale_, *server_, *modello_, *urlRemoto_, *modelloRemoto_;
     Fl_Int_Input *contesto_, *attesa_;
 };
 

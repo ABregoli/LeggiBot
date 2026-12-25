@@ -14,7 +14,7 @@ namespace leggibot::ui {
 
 namespace {
 
-constexpr int MARGINE = 20, ALTEZZA_SCHEDA = 58, DESTRA = 440;
+constexpr int MARGINE = 20, ALTEZZA_SCHEDA = 52, DESTRA = 440;
 
 // Sceglie un file e ne scrive il percorso nel campo.
 class Sfoglia : public Fl_Button {
@@ -59,22 +59,33 @@ PaginaImpostazioni::PaginaImpostazioni(int x, int y, int w, int h, std::filesyst
     constexpr const char* PROGRAMMI = "";
 #endif
     sezione(y, "Telegram");
-    auto* s = scheda(y, "Canale", "Per esempio @@mio_canale, oppure l'id di un canale privato");
-    canale_ = new Fl_Input(s->x() + s->w() - DESTRA, s->y() + 13, DESTRA - 16, 32);
-    s->resizable(canale_);
-    s->end();
-    s = scheda(y, "Token del bot", "Non si scrive qui: resta nella variabile d'ambiente");
-    token_ = new Fl_Box(s->x() + s->w() - DESTRA, s->y() + 13, DESTRA - 16, 32);
+    canale_ = scritta(y, "Canale", "Per esempio @@mio_canale, oppure l'id di un canale privato");
+    auto* s = scheda(y, "Token del bot", "Non si scrive qui: resta nella variabile d'ambiente");
+    token_ = new Fl_Box(s->x() + s->w() - DESTRA, s->y() + 10, DESTRA - 16, 32);
     token_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     s->resizable(token_);
     s->end();
 
     sezione(y, "IA locale");
+    s = scheda(y, "Dove gira l'IA", "Su questo PC oppure su un altro computer in rete");
+    motore_ = new Fl_Choice(s->x() + s->w() - DESTRA, s->y() + 10, 240, 32);
+    motore_->add("Su questo PC");
+    motore_->add("In rete");
+    motore_->callback([](Fl_Widget*, void* p) { static_cast<PaginaImpostazioni*>(p)->mostraMotore(); }, this);
+    s->resizable(new Fl_Box(motore_->x() + 250, motore_->y(), DESTRA - 266, 32));
+    s->end();
+    attesa_ = numero(y, "Attesa massima", "Secondi di silenzio dell'IA prima di rinunciare");
+
+    // Le schede dei due motori occupano lo stesso posto: se ne vede un gruppo alla volta.
+    int yRemota = y;
     server_ = percorso(y, "Programma llama-server", "Il file che fa funzionare il modello", "Scegli llama-server",
                        PROGRAMMI);
     modello_ = percorso(y, "Modello", "Un file in formato GGUF", "Scegli il modello", "Modelli GGUF\t*.gguf");
     contesto_ = numero(y, "Contesto", "In token, minimo 4096: più è grande, più memoria serve");
-    attesa_ = numero(y, "Attesa massima", "Secondi di silenzio dell'IA prima di rinunciare");
+    schedeLocali_ = {server_->parent(), modello_->parent(), contesto_->parent()};
+    urlRemoto_ = scritta(yRemota, "Indirizzo", "Comincia con http:// oppure https://");
+    modelloRemoto_ = scritta(yRemota, "Nome del modello", "Come lo chiama il servizio in rete");
+    schedeRemote_ = {urlRemoto_->parent(), modelloRemoto_->parent()};
 
     y += 8;
     auto* fila = new Fl_Group(x + MARGINE, y, w - 2 * MARGINE, 34);
@@ -106,9 +117,9 @@ Fl_Group* PaginaImpostazioni::scheda(int& y, const char* titolo, const char* des
     auto* g = new Fl_Group(x() + MARGINE, y, larga, ALTEZZA_SCHEDA);
     g->box(AB_UP_BOX);
     g->color(FL_BACKGROUND2_COLOR);
-    auto* t = new Fl_Box(g->x() + 14, y + 8, larga - DESTRA - 24, 22, titolo);
+    auto* t = new Fl_Box(g->x() + 14, y + 5, larga - DESTRA - 24, 22, titolo);
     t->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-    auto* d = new Fl_Box(g->x() + 14, y + 29, larga - DESTRA - 24, 20, descrizione);
+    auto* d = new Fl_Box(g->x() + 14, y + 26, larga - DESTRA - 24, 20, descrizione);
     d->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
     d->labelsize(12);
     secondari_.push_back(d);
@@ -116,12 +127,20 @@ Fl_Group* PaginaImpostazioni::scheda(int& y, const char* titolo, const char* des
     return g;
 }
 
+Fl_Input* PaginaImpostazioni::scritta(int& y, const char* titolo, const char* descrizione) {
+    auto* g = scheda(y, titolo, descrizione);
+    auto* campo = new Fl_Input(g->x() + g->w() - DESTRA, g->y() + 10, DESTRA - 16, 32);
+    g->resizable(campo);
+    g->end();
+    return campo;
+}
+
 Fl_Input* PaginaImpostazioni::percorso(int& y, const char* titolo, const char* descrizione, const char* finestra,
                                        const char* filtro) {
     auto* g = scheda(y, titolo, descrizione);
     const int sinistra = g->x() + g->w() - DESTRA;
-    auto* campo = new Fl_Input(sinistra, g->y() + 13, DESTRA - 126, 32);
-    new Sfoglia(sinistra + DESTRA - 118, g->y() + 13, 102, 32, campo, finestra, filtro);
+    auto* campo = new Fl_Input(sinistra, g->y() + 10, DESTRA - 126, 32);
+    new Sfoglia(sinistra + DESTRA - 118, g->y() + 10, 102, 32, campo, finestra, filtro);
     g->resizable(campo);
     g->end();
     return campo;
@@ -129,10 +148,17 @@ Fl_Input* PaginaImpostazioni::percorso(int& y, const char* titolo, const char* d
 
 Fl_Int_Input* PaginaImpostazioni::numero(int& y, const char* titolo, const char* descrizione) {
     auto* g = scheda(y, titolo, descrizione);
-    auto* campo = new Fl_Int_Input(g->x() + g->w() - DESTRA, g->y() + 13, 120, 32);
+    auto* campo = new Fl_Int_Input(g->x() + g->w() - DESTRA, g->y() + 10, 120, 32);
     g->resizable(new Fl_Box(campo->x() + 130, campo->y(), DESTRA - 146, 32));
     g->end();
     return campo;
+}
+
+void PaginaImpostazioni::mostraMotore() {
+    const bool remota = motore_->value() == 1;
+    for (auto* s : schedeLocali_) remota ? s->hide() : s->show();
+    for (auto* s : schedeRemote_) remota ? s->show() : s->hide();
+    redraw();
 }
 
 void PaginaImpostazioni::aggiornaColori() {
@@ -147,7 +173,8 @@ void PaginaImpostazioni::aggiornaColori() {
 }
 
 std::vector<std::string> PaginaImpostazioni::valori() const {
-    return {canale_->value(), server_->value(), modello_->value(), contesto_->value(), attesa_->value()};
+    return {canale_->value(), std::to_string(motore_->value()), urlRemoto_->value(), modelloRemoto_->value(),
+            server_->value(), modello_->value(), contesto_->value(), attesa_->value()};
 }
 
 bool PaginaImpostazioni::modificata() const { return valori() != caricati_; }
@@ -162,6 +189,10 @@ void PaginaImpostazioni::carica() {
         AB_Toast::notify(AB_Toast::FAILURE, "Impostazioni non lette", e.what(), 15);
     }
     canale_->value(c.canale.c_str());
+    motore_->value(c.iaRemota ? 1 : 0);
+    urlRemoto_->value(c.urlRemoto.c_str());
+    modelloRemoto_->value(c.modelloRemoto.c_str());
+    mostraMotore();
     server_->value(versoUtf8(c.programmaServer).c_str());
     modello_->value(versoUtf8(c.fileModello).c_str());
     contesto_->value(std::to_string(c.contestoServer).c_str());
@@ -177,6 +208,11 @@ void PaginaImpostazioni::salva() {
     if (!leggibile_) return errore("Correggi prima config.json, poi riapri questa pagina.");
     Impostazioni i;
     i.canale = testo::ripulisci(canale_->value());
+    i.iaRemota = motore_->value() == 1;
+    i.urlRemoto = testo::ripulisci(urlRemoto_->value());
+    i.modelloRemoto = testo::ripulisci(modelloRemoto_->value());
+    if (i.iaRemota && i.urlRemoto.rfind("http://", 0) != 0 && i.urlRemoto.rfind("https://", 0) != 0)
+        return errore("Scrivi l'indirizzo dell'IA in rete: comincia con http:// oppure https://");
     i.programmaServer = testo::ripulisci(server_->value());
     i.fileModello = testo::ripulisci(modello_->value());
     i.contestoServer = valoreNumerico(*contesto_, 4096, 1048576);

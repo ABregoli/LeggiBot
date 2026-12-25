@@ -75,6 +75,20 @@ Configurazione leggiConfigurazione(const std::filesystem::path& file) {
         c.caratteriPerBlocco = limitato(m, "caratteri_per_blocco", c.caratteriPerBlocco, 2000, 200000);
         c.attesaModelloSecondi = limitato(m, "attesa_secondi", c.attesaModelloSecondi, 30, 7200);
     }
+    if (const auto m = o->getObject("modello")) {
+        std::string motore = "locale";
+        testoSePresente(m, "motore", motore);
+        if (motore != "locale" && motore != "remoto")
+            throw ErroreConfigurazione("config.json: \"motore\" può essere \"locale\" o \"remoto\"");
+        c.iaRemota = motore == "remoto";
+        if (const auto r = m->getObject("remoto")) {
+            if (r->has("chiave") || r->has("api_key") || r->has("token"))
+                throw ErroreConfigurazione("togli la chiave dell'IA da config.json: va solo in una variabile d'ambiente");
+            testoSePresente(r, "url", c.urlRemoto);
+            testoSePresente(r, "nome", c.modelloRemoto);
+        }
+    }
+    while (!c.urlRemoto.empty() && c.urlRemoto.back() == '/') c.urlRemoto.pop_back();
     while (!c.urlModello.empty() && c.urlModello.back() == '/') c.urlModello.pop_back();
 
     if (const auto g = o->getObject("giorni")) {
@@ -114,6 +128,12 @@ void salvaImpostazioni(const std::filesystem::path& file, const Impostazioni& i)
                                : json::Oggetto::Ptr(new json::Oggetto(Poco::JSON_PRESERVE_KEY_ORDER));
     auto m = o->getObject("modello");
     if (!m) m = new json::Oggetto(Poco::JSON_PRESERVE_KEY_ORDER);
+    m->set("motore", i.iaRemota ? "remoto" : "locale");
+    auto r = m->getObject("remoto");
+    if (!r) r = new json::Oggetto(Poco::JSON_PRESERVE_KEY_ORDER);
+    r->set("url", i.urlRemoto);
+    r->set("nome", i.modelloRemoto);
+    m->set("remoto", r);
     m->set("server", i.programmaServer);
     m->set("file", i.fileModello);
     m->set("contesto", i.contestoServer);

@@ -10,6 +10,10 @@ struct Configurazione {
     std::string canale;  // es. "@mio_canale"
     std::vector<std::string> temi{"fisco", "casa", "lavoro", "pensioni", "famiglia", "salute", "altro"};
 
+    // Dove gira l'IA: llama-server su questo PC, oppure un servizio raggiunto in rete.
+    bool iaRemota = false;
+    std::string urlRemoto, modelloRemoto;
+
     std::string urlModello = "http://127.0.0.1:8080";
     std::string modello = "locale";
     int caratteriPerBlocco = 12000;
@@ -39,6 +43,8 @@ Configurazione leggiConfigurazione(const std::filesystem::path& file);
 // I campi che si cambiano dalla finestra delle impostazioni.
 struct Impostazioni {
     std::string canale;
+    bool iaRemota = false;
+    std::string urlRemoto, modelloRemoto;
     std::string programmaServer, fileModello;
     int contestoServer = 8192;
     int attesaModelloSecondi = 900;
