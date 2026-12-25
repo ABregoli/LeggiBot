@@ -1,6 +1,8 @@
 #include <doctest/doctest.h>
 
+#include <chrono>
 #include <cstdlib>
+#include <thread>
 
 #include "Aiuti.h"
 #include "Configurazione.h"
@@ -92,14 +94,29 @@ TEST_CASE("https: i certificati non validi vengono rifiutati") {
     const bool attivo = std::getenv("LEGGIBOT_TEST_RETE") != nullptr;
 #endif
     if (!attivo) return;
-    ClientHttpPoco http;
-    RichiestaHttp r;
-    r.url = "https://badssl.com/";
-    CHECK(http.esegui(r).stato == 200);
+    // badssl.com a volte non risponde: un'attesa scaduta non dice nulla sui certificati, si riprova.
+    const auto esito = [](const std::string& url) {
+        ClientHttpPoco http;
+        RichiestaHttp r;
+        r.url = url;
+        std::string errore;
+        for (int i = 0; i < 5; ++i) {
+            try {
+                return std::to_string(http.esegui(r).stato);
+            } catch (const ErroreTemporaneo& e) {
+                errore = testo::minuscolo(e.what());
+            }
+            if (testo::contiene(errore, "certificat")) break;
+            std::this_thread::sleep_for(std::chrono::seconds(5));
+        }
+        return errore;
+    };
+    CHECK(esito("https://badssl.com/") == "200");
     for (const std::string u : {"https://expired.badssl.com/", "https://wrong.host.badssl.com/",
-                          "https://self-signed.badssl.com/", "https://untrusted-root.badssl.com/"}) {
+                                "https://self-signed.badssl.com/", "https://untrusted-root.badssl.com/"}) {
         CAPTURE(u);
-        r.url = u;
-        CHECK_THROWS_AS(http.esegui(r), ErroreTemporaneo);
+        const auto e = esito(u);
+        CAPTURE(e);
+        CHECK(testo::contiene(e, "certificat"));
     }
 }

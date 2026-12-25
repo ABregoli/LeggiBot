@@ -494,19 +494,21 @@ void FinestraPrincipale::aggiornaComandi() {
     const bool occupato = lavoro_.attivo() || !inAttesaDellIa_.empty();
     for (auto* b : {prova_, invia_, raccogli_, verifica_}) conf_ && !occupato ? b->activate() : b->deactivate();
     occupato ? ferma_->activate() : ferma_->deactivate();
-    interruttoreIa_->label(server_.attivo() ? "Ferma IA" : "Avvia IA");
+    interruttoreIa_->label(server_.attivo() ? "Ferma IA" : iaDaConfigurare() ? "Configura" : "Avvia IA");
     interruttoreIa_->tooltip(server_.attivo() ? "Spegne llama-server"
                                               : "Avvia llama-server con il modello scelto nelle Impostazioni");
     // Se risponde già un llama-server avviato altrove non c'è nulla da accendere.
-    server_.attivo() || (conf_ && ia_ != Ia::Pronta) ? interruttoreIa_->activate() : interruttoreIa_->deactivate();
+    server_.attivo() || ia_ != Ia::Pronta ? interruttoreIa_->activate() : interruttoreIa_->deactivate();
     if (!inAttesaDellIa_.empty()) attivita_->copy_label("Aspetto che l'IA sia pronta, poi comincio.");
     else if (!lavoro_.attivo()) attivita_->copy_label("");
 
     std::string t;
     switch (ia_) {
         case Ia::Spenta:
-            t = "IA locale spenta";
-            spia_->imposta(AB_ICON_POWER, tema::attenuato());
+            t = iaDaConfigurare() ? "IA locale da configurare\nScegli llama-server e il modello nelle Impostazioni"
+                                  : "IA locale spenta";
+            spia_->imposta(iaDaConfigurare() ? AB_ICON_WARNING : AB_ICON_POWER,
+                           iaDaConfigurare() ? tema::ambra() : tema::attenuato());
             break;
         case Ia::InAvvio:
             t = "IA locale in avvio\nCarica il modello, può servire qualche minuto";
@@ -535,8 +537,20 @@ void FinestraPrincipale::scrivi(const std::string& riga) {
     registro_->show_insert_position();
 }
 
+bool FinestraPrincipale::iaDaConfigurare() const {
+    return !conf_ || conf_->programmaServer.empty() || conf_->fileModello.empty();
+}
+
 void FinestraPrincipale::avviaIa() {
-    if (!conf_ || server_.attivo()) return;
+    if (server_.attivo()) return;
+    if (iaDaConfigurare()) {
+        inAttesaDellIa_.clear();
+        vaiA(voceImpostazioni_);
+        AB_Toast::notify(AB_Toast::WARNING, "Prima configura l'IA locale",
+                         "Scegli il programma llama-server e il modello, premi Salva e riprova.", 12);
+        aggiornaComandi();
+        return;
+    }
     motivoIa_.clear();
     iaFermata_ = false;
     try {
@@ -654,12 +668,14 @@ void FinestraPrincipale::esegui(const std::vector<std::string>& opzioni) {
     for (const auto& o : opzioni)
         if (!o.empty()) argomenti.push_back(o);
     lavoroFermato_ = false;
+    bilancio_.clear();
     try {
         lavoro_.avvia(
             cartella_ / PROGRAMMA, argomenti,
             [this](const std::string& r) {
                 nelThreadGrafico([this, r] {
                     scrivi(r);
+                    if (const auto i = r.find("] Fine: "); i != std::string::npos) bilancio_ = r.substr(i + 8);
                     if (!r.empty()) attivita_->copy_label(etichetta(r).c_str());
                 });
             },
@@ -675,7 +691,7 @@ void FinestraPrincipale::esegui(const std::vector<std::string>& opzioni) {
                            : codice == 0  ? AB_Toast::SUCCESS
                            : codice == 2  ? AB_Toast::FAILURE
                                           : AB_Toast::WARNING,
-                           "LeggiBot", esito);
+                           "LeggiBot", bilancio_.empty() ? esito : esito + "\n" + bilancio_);
                     scrivi("");
                     aggiornaElenco();
                     aggiornaComandi();

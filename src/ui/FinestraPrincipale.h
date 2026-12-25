@@ -48,6 +48,7 @@ private:
     void aggiornaComandi();
     void scrivi(const std::string& riga);
 
+    bool iaDaConfigurare() const;  // mancano llama-server o il modello
     void avviaIa();
     void fermaIa();
     void iaTerminata(int codice);
@@ -66,6 +67,7 @@ private:
 
     Ia ia_ = Ia::Spenta;
     std::string motivoIa_;
+    std::string bilancio_;  // riga finale di LeggiBot: atti nuovi, riassunti, inviati
     bool iaFermata_ = false, lavoroFermato_ = false;
     std::vector<std::string> inAttesaDellIa_;  // comando da eseguire quando l'IA è pronta
 
