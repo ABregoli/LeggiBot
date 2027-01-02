@@ -645,6 +645,7 @@ void FinestraPrincipale::aggiornaElenco() {
         std::string t = std::to_string(n.scaricati) + " da riassumere  ·  " + std::to_string(n.riassunti) +
                         " da inviare  ·  " + std::to_string(n.inviati) + " inviate";
         if (n.errori > 0) t += "  ·  " + std::to_string(n.errori) + " in errore";
+        if (n.rifiutati > 0) t += "  ·  " + std::to_string(n.rifiutati) + " rifiutate da Telegram";
         if (u) t += "  ·  completato fino al " + date::italiana(date::iso(*u));
         situazione_->copy_label(t.c_str());
         // Quante aspettano ancora di uscire sul canale.

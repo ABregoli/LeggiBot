@@ -113,6 +113,32 @@ const char* nomeFase(Fase f) {
     }
 }
 
+/**
+ * @brief Condizione SQL che riconosce gli atti abbandonati dopo troppi rifiuti di Telegram.
+ * @return Espressione sulla tabella "atto".
+ */
+const std::string& abbandonato()
+{
+    static const std::string c =
+        "(stato='errore' AND fase_errore='invio' AND tentativi>=" + std::to_string(TENTATIVI_INVIO) + ")";
+    return c;
+}
+
+/**
+ * @brief Legge una colonna di codici.
+ * @param c Comando pronto da eseguire.
+ * @return Codici, nell'ordine del comando.
+ */
+std::vector<std::string> leggiCodici(Comando& c)
+{
+    std::vector<std::string> r;
+    while(c.riga())
+    {
+        r.push_back(c.testo(0));
+    }
+    return r;
+}
+
 }  // namespace
 
 const char* nomeStato(Stato s) {
@@ -512,10 +538,15 @@ StatoAtto Archivio::stato(const std::string& codice) const {
 }
 
 std::vector<std::string> Archivio::inSospeso() const {
-    Comando c(db_, "SELECT codice FROM atto WHERE stato<>'inviato' ORDER BY data_pubblicazione,codice");
-    std::vector<std::string> r;
-    while (c.riga()) r.push_back(c.testo(0));
-    return r;
+    Comando c(db_, ("SELECT codice FROM atto WHERE stato<>'inviato' AND NOT " + abbandonato() +
+                    " ORDER BY data_pubblicazione,codice").c_str());
+    return leggiCodici(c);
+}
+
+std::vector<std::string> Archivio::rifiutati() const
+{
+    Comando c(db_, ("SELECT codice FROM atto WHERE " + abbandonato() + " ORDER BY data_pubblicazione,codice").c_str());
+    return leggiCodici(c);
 }
 
 unsigned long Archivio::contatoreModifiche(const std::filesystem::path& file)
@@ -541,7 +572,8 @@ std::vector<std::string> Archivio::elenco(int massimo) const {
 }
 
 bool Archivio::giornoConSospesi(const std::string& data) const {
-    Comando c(db_, "SELECT 1 FROM atto WHERE data_pubblicazione=? AND stato<>'inviato' LIMIT 1");
+    Comando c(db_, ("SELECT 1 FROM atto WHERE data_pubblicazione=? AND stato<>'inviato' AND NOT " + abbandonato() +
+                    " LIMIT 1").c_str());
     c.con(data);
     return c.riga();
 }
@@ -583,8 +615,8 @@ std::optional<Sintesi> Archivio::leggiSintesi(const std::string& codice) const {
 
 void Archivio::registraErrore(const std::string& codice, Fase fase, const std::string& messaggio) {
     Comando(db_,
-            "UPDATE atto SET stato='errore',fase_errore=?,tentativi=tentativi+1,ultimo_errore=?,aggiornato_il=? "
-            "WHERE codice=?")
+            "UPDATE atto SET stato='errore',tentativi=CASE WHEN fase_errore=?1 THEN tentativi+1 ELSE 1 END,"
+            "fase_errore=?1,ultimo_errore=?2,aggiornato_il=?3 WHERE codice=?4")
         .con(nomeFase(fase)).con(messaggio).con(date::adessoUtc()).con(codice).esegui();
 }
 
@@ -677,6 +709,8 @@ Conteggi Archivio::conteggi() const {
         const int q = static_cast<int>(c.intero(1));
         (s == "scaricato" ? n.scaricati : s == "riassunto" ? n.riassunti : s == "inviato" ? n.inviati : n.errori) = q;
     }
+    n.rifiutati = static_cast<int>(rifiutati().size());
+    n.errori -= n.rifiutati;
     return n;
 }
 

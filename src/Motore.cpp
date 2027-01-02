@@ -121,7 +121,16 @@ Motore::EsitoInvio Motore::invia(const std::string& genere, const std::string& h
         return EsitoInvio::Inviato;
     } catch (const ErroreDati& e) {
         motivo = registro::oscura(e.what());
-        for (const auto& c : codici) archivio_.registraErrore(c, Fase::Invio, motivo);
+        // In un riepilogo non si sa quale atto ha causato il rifiuto: si riprova uno per uno.
+        if(codici.size() == 1)
+        {
+            archivio_.registraErrore(codici.front(), Fase::Invio, motivo);
+            if(archivio_.stato(codici.front()).tentativi >= TENTATIVI_INVIO)
+            {
+                registro::avviso(codici.front() + ": rifiutato " + std::to_string(TENTATIVI_INVIO) +
+                                 " volte da Telegram, non verrà più inviato");
+            }
+        }
         esito = EsitoInvio::Rifiutato;
     } catch (const ErroreTemporaneo& e) {
         motivo = registro::oscura(e.what());
@@ -139,8 +148,45 @@ void Motore::inviaRiepilogo(const std::vector<std::string>& codici, Resoconto& r
     std::vector<Atto> atti;
     for (const auto& c : codici)
         if (auto a = archivio_.leggi(c)) atti.push_back(std::move(*a));
-    for (const auto& m : messaggi::riepiloghi(atti))
-        if (invia("riepilogo", m.html, m.codici, r) == EsitoInvio::Fermati) return;
+    for(const auto& m : messaggi::riepiloghi(atti))
+    {
+        const auto esito = invia("riepilogo", m.html, m.codici, r);
+        if(esito == EsitoInvio::Fermati)
+        {
+            return;
+        }
+        if(esito == EsitoInvio::Inviato || m.codici.size() == 1)
+        {
+            continue;
+        }
+        // Un solo atto rifiutato non deve trattenere gli altri dello stesso messaggio.
+        registro::info("Riepilogo rifiutato: invio i suoi atti uno per uno");
+        for(const auto& a : atti)
+        {
+            if(std::find(m.codici.begin(), m.codici.end(), a.codice) == m.codici.end())
+            {
+                continue;
+            }
+            for(const auto& uno : messaggi::riepiloghi({a}))
+            {
+                if(invia("riepilogo", uno.html, uno.codici, r) == EsitoInvio::Fermati)
+                {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+std::string Motore::componi(const Atto& a, Sintesi s) const
+{
+    const auto stato = archivio_.stato(a.codice);
+    if(stato.faseErrore == Fase::Invio && stato.tentativi >= TENTATIVI_INVIO - 1)
+    {
+        registro::avviso(a.codice + ": ultimo tentativo, invio titolo e link senza sintesi");
+        s.disponibile = false;
+    }
+    return messaggi::singolo(a, s);
 }
 
 void Motore::lavora(Resoconto& r) {
@@ -162,7 +208,7 @@ void Motore::lavora(Resoconto& r) {
         // Se Telegram non risponde si continua comunque a riassumere: sarà lavoro già fatto.
         if (!a || !preparaSintesi(*a, r) || !invioAttivo) continue;
         const auto s = archivio_.leggiSintesi(codice);
-        if (s && invia("singolo", messaggi::singolo(*a, *s), {codice}, r) == EsitoInvio::Fermati) invioAttivo = false;
+        if (s && invia("singolo", componi(*a, *s), {codice}, r) == EsitoInvio::Fermati) invioAttivo = false;
     }
 }
 

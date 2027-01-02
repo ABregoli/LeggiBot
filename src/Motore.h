@@ -41,6 +41,13 @@ private:
     enum class EsitoInvio { Inviato, Rifiutato, Fermati };
 
     void inviaRiepilogo(const std::vector<std::string>& codici, Resoconto& r);
+    /**
+     * @brief Sceglie il messaggio di un atto: all'ultimo tentativo solo titolo e link.
+     * @param a Atto da inviare.
+     * @param s Sintesi pronta.
+     * @return Messaggio in HTML.
+     */
+    std::string componi(const Atto& a, Sintesi s) const;
     bool preparaSintesi(const Atto& a, Resoconto& r);
     EsitoInvio invia(const std::string& genere, const std::string& html, const std::vector<std::string>& codici,
                      Resoconto& r);

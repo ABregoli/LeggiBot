@@ -23,9 +23,13 @@ public:
     virtual void salvaBlocco(const std::string& codice, const std::string& impronta, const std::string& testo) = 0;
 };
 
+// Dopo tanti rifiuti di Telegram per lo stesso atto si rinuncia: ripeterlo non servirebbe.
+constexpr int TENTATIVI_INVIO = 3;
+
 struct Conteggi {
     int scaricati = 0, riassunti = 0, inviati = 0, errori = 0;
-    int totale() const { return scaricati + riassunti + inviati + errori; }
+    int rifiutati = 0;  // abbandonati dopo TENTATIVI_INVIO rifiuti, non compresi negli errori
+    int totale() const { return scaricati + riassunti + inviati + errori + rifiutati; }
 };
 
 // Campi vuoti: nessun filtro. Regione "?" = non indicata.
@@ -45,8 +49,13 @@ public:
     std::optional<Atto> leggi(const std::string& codice) const;
     StatoAtto stato(const std::string& codice) const;
 
-    // Codici degli atti non ancora inviati, dal più vecchio al più recente.
+    // Codici degli atti ancora da inviare, dal più vecchio al più recente. Quelli abbandonati non ci sono.
     std::vector<std::string> inSospeso() const;
+    /**
+     * @brief Elenca gli atti che Telegram ha rifiutato troppe volte e che non verranno più inviati.
+     * @return Codici, dal più vecchio.
+     */
+    std::vector<std::string> rifiutati() const;
     // Codici di tutti gli atti, dal più recente.
     /**
      * @brief Contatore che SQLite aumenta a ogni modifica, anche fatta da un altro programma.
@@ -59,6 +68,7 @@ public:
 
     void salvaSintesi(const std::string& codice, const Sintesi& s);  // passa a "riassunto"
     std::optional<Sintesi> leggiSintesi(const std::string& codice) const;
+    // I tentativi si contano per fase: un errore in una fase diversa riparte da 1.
     void registraErrore(const std::string& codice, Fase fase, const std::string& messaggio);
 
     // L'invio è annotato prima di partire e confermato dopo.
