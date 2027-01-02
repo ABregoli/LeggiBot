@@ -37,19 +37,6 @@ void raccogliParti(const Oggetto::Ptr& nodo, const std::string& genere, std::vec
             raccogliParti(figli->getObject(static_cast<unsigned>(i)), genere, parti, livello + 1);
 }
 
-// "Entrata in vigore del provvedimento: 29/12/2026" -> "2026-12-29"
-std::optional<std::string> leggiVigore(const std::string& nota) {
-    const std::string chiave = "entrata in vigore del provvedimento:";
-    const auto n = testo::minuscolo(testo::compatta(nota));
-    const auto p = n.find(chiave);
-    if (p == std::string::npos) return std::nullopt;
-    const auto d = testo::ripulisci(std::string_view(n).substr(p + chiave.size())).substr(0, 10);
-    if (d.size() != 10) return std::nullopt;
-    const std::string iso = d.substr(6, 4) + "-" + d.substr(3, 2) + "-" + d.substr(0, 2);
-    if (!date::leggi(iso)) return std::nullopt;
-    return iso;
-}
-
 std::string pulisciTitolo(std::string t, const std::string& codice) {
     t = testo::compatta(testo::sostituisci(std::move(t), "(" + codice + ")", ""));
     return t;
@@ -82,6 +69,18 @@ FonteNormattiva::FonteNormattiva(IClientHttp& http, PoliticaTentativi tentativi,
       pausa_(std::move(pausa)),
       attesaEsportazione_(attesaEsportazione),
       indirizzo_(std::move(indirizzo)) {}
+
+std::optional<std::string> FonteNormattiva::leggiVigore(const std::string& nota) {
+    const std::string chiave = "entrata in vigore del provvedimento:";
+    const auto n = testo::minuscolo(testo::compatta(nota));
+    const auto p = n.find(chiave);
+    if (p == std::string::npos) return std::nullopt;
+    const auto d = testo::ripulisci(std::string_view(n).substr(p + chiave.size())).substr(0, 10);
+    if (d.size() != 10) return std::nullopt;
+    const std::string iso = d.substr(6, 4) + "-" + d.substr(3, 2) + "-" + d.substr(0, 2);
+    if (!date::leggi(iso)) return std::nullopt;
+    return iso;
+}
 
 bool FonteNormattiva::tipoAmmesso(const std::string& t) {
     return t == "LEGGE" || t == "DECRETO-LEGGE" || t == "DECRETO LEGISLATIVO";
@@ -260,37 +259,113 @@ Atto FonteNormattiva::interpreta(const std::string& contenuto) {
     return a;
 }
 
-EsitoRaccolta FonteNormattiva::scarica(date::Giorno da, date::Giorno a) {
-    EsitoRaccolta esito;
-    const auto dal = date::iso(da), al = date::iso(a);
-    // L'elenco serve anche a controllare che l'esportazione sia completa.
-    esito.mancanti = elenca(dal, al);
-    // Gli ultimi giorni si ricontrollano sempre: se non c'è nulla di nuovo basta l'elenco.
-    if (memoria_) std::erase_if(esito.mancanti, [&](const auto& m) { return memoria_->conosce(m.codice); });
-    if (esito.mancanti.empty()) return esito;
-
+void FonteNormattiva::leggiEsportazione(EsitoRaccolta& esito)
+{
     // Si chiedono solo i giorni con atti nuovi: l'esportazione è più piccola.
-    const auto [primo, ultimo] = std::minmax_element(
-        esito.mancanti.begin(), esito.mancanti.end(),
-        [](const auto& x, const auto& y) { return x.dataPubblicazione < y.dataPubblicazione; });
+    const auto [primo, ultimo] =
+        std::minmax_element(esito.mancanti.begin(), esito.mancanti.end(),
+                            [](const auto& x, const auto& y) { return x.dataPubblicazione < y.dataPubblicazione; });
     const auto inizio = primo->dataPubblicazione, fine = ultimo->dataPubblicazione;
     registro::info("Normattiva: chiedo il testo di " + std::to_string(esito.mancanti.size()) + " atti nuovi");
 
-    for (const auto& [nome, contenuto] : leggiZip(esporta(inizio, fine))) {
-        if (!testo::minuscolo(nome).ends_with(".json")) continue;
-        try {
+    for(const auto& [nome, contenuto] : leggiZip(esporta(inizio, fine)))
+    {
+        if(!testo::minuscolo(nome).ends_with(".json"))
+        {
+            continue;
+        }
+        try
+        {
             auto atto = interpreta(contenuto);
-            if (!tipoAmmesso(atto.tipo)) continue;
+            if(!tipoAmmesso(atto.tipo))
+            {
+                continue;
+            }
             std::erase_if(esito.mancanti, [&](const auto& m) { return m.codice == atto.codice; });
             esito.atti.push_back(std::move(atto));
-        } catch (const std::exception& e) {
+        }
+        catch(const std::exception& e)
+        {
             // Un file illeggibile non blocca gli altri: l'atto resta tra i mancanti.
             registro::errore("Normattiva, " + nome + ": " + e.what());
         }
     }
-    std::sort(esito.atti.begin(), esito.atti.end(), [](const Atto& x, const Atto& y) {
-        return std::tie(x.dataPubblicazione, x.codice) < std::tie(y.dataPubblicazione, y.codice);
-    });
+}
+
+void FonteNormattiva::chiediAllaRiserva(EsitoRaccolta& esito)
+{
+    for(const auto& m : std::vector<AttoMancante>(esito.mancanti))
+    {
+        try
+        {
+            esito.atti.push_back(riserva_->scaricaAtto(m));
+            std::erase_if(esito.mancanti, [&](const auto& x) { return x.codice == m.codice; });
+            registro::info(m.codice + ": testo preso dalla Gazzetta Ufficiale");
+        }
+        catch(const std::exception& e)
+        {
+            registro::avviso(m.codice + ", riserva non riuscita: " + e.what());
+        }
+    }
+}
+
+EsitoRaccolta FonteNormattiva::scarica(date::Giorno da, date::Giorno a)
+{
+    EsitoRaccolta esito;
+    const auto dal = date::iso(da), al = date::iso(a);
+    // L'elenco serve anche a controllare che l'esportazione sia completa.
+    try
+    {
+        esito.mancanti = elenca(dal, al);
+    }
+    catch(const std::exception& e)
+    {
+        if(!riserva_)
+        {
+            throw;
+        }
+        registro::avviso(std::string("Normattiva non dà l'elenco, guardo l'ultima Gazzetta Ufficiale: ") + e.what());
+        esito.interrotto = e.what();
+        esito.mancanti = riserva_->elencoRecente();
+        std::erase_if(esito.mancanti,
+                      [&](const auto& m) { return m.dataPubblicazione < dal || m.dataPubblicazione > al; });
+    }
+    // Gli ultimi giorni si ricontrollano sempre: se non c'è nulla di nuovo basta l'elenco.
+    if(memoria_)
+    {
+        std::erase_if(esito.mancanti, [&](const auto& m) { return memoria_->conosce(m.codice); });
+    }
+    if(esito.mancanti.empty())
+    {
+        return esito;
+    }
+
+    if(!esito.interrotto)
+    {
+        try
+        {
+            leggiEsportazione(esito);
+        }
+        catch(const std::exception& e)
+        {
+            if(!riserva_)
+            {
+                throw;
+            }
+            registro::avviso(e.what());
+        }
+    }
+    if(riserva_ && !esito.mancanti.empty())
+    {
+        chiediAllaRiserva(esito);
+        // Con tutti i testi in mano l'esportazione lasciata in sospeso non serve più.
+        if(memoria_ && esito.mancanti.empty())
+        {
+            memoria_->salvaEsportazione(std::nullopt);
+        }
+    }
+    std::sort(esito.atti.begin(), esito.atti.end(), [](const Atto& x, const Atto& y)
+              { return std::tie(x.dataPubblicazione, x.codice) < std::tie(y.dataPubblicazione, y.codice); });
     return esito;
 }
 

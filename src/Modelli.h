@@ -26,6 +26,7 @@ struct Atto {
     std::string urn;
     std::string linkUfficiale;    // Gazzetta Ufficiale
     std::string linkNormattiva;
+    std::string fonte = "Normattiva";  // da dove viene il testo
     std::vector<Parte> parti;
 };
 

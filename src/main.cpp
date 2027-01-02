@@ -17,6 +17,7 @@
 #include "Motore.h"
 #include "Pubblicatore.h"
 #include "Registro.h"
+#include "RiservaGazzetta.h"
 #include "Sintetizzatore.h"
 #include "Token.h"
 
@@ -136,6 +137,10 @@ int verifica(const Configurazione& c, IClientHttp& http, const std::string& toke
         if (s != 200) throw ErroreDati("risposta HTTP " + std::to_string(s));
         return std::string("raggiungibile");
     });
+    controlla("Gazzetta Ufficiale (riserva)", [&] {
+        const auto n = FonteGazzetta(http, una, pausaReale).scarica("SG");
+        return "raggiungibile, ultimo numero " + std::to_string(n.numero) + " del " + date::italiana(n.data);
+    });
     controlla(c.nomeIa(), [&] {
         SintetizzatoreLlama ia(http, c, una, pausaReale, chiaveIa);
         if (!ia.disponibile()) throw ErroreTemporaneo("non pronto su " + c.urlIa());
@@ -201,6 +206,10 @@ int esegui(const std::vector<std::string>& argomenti, const std::filesystem::pat
     tentativi.massimo = c.tentativiRete;
     FonteNormattiva fonte(http, tentativi, pausaReale, std::chrono::seconds(c.attesaEsportazioneSecondi));
     fonte.ricorda(db);
+    PoliticaTentativi pochi = tentativi;
+    pochi.massimo = std::min(c.tentativiRete, 3);
+    RiservaGazzetta riserva(http, pochi, pausaReale);
+    fonte.riserva(riserva);
     SintetizzatoreLlama ia(http, c, tentativi, pausaReale, chiaveIa);
     PubblicatoreTelegram telegram(http, token, c.canale, tentativi, pausaReale);
     PubblicatoreSchermo schermo(std::cout);

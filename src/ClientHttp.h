@@ -11,7 +11,8 @@ namespace leggibot {
 struct RichiestaHttp {
     std::string metodo = "GET";
     std::string url;
-    std::string corpo;  // sempre JSON, quando presente
+    std::string corpo;
+    std::string tipoCorpo = "application/json";
     std::string chiave;  // se c'è, parte come "Authorization: Bearer"
     std::chrono::seconds attesa{60};  // silenzio massimo del server, non durata totale
     // Se c'è, riceve ogni riga della risposta appena arriva: serve per le risposte trasmesse a pezzi.

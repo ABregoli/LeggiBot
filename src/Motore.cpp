@@ -54,6 +54,7 @@ void Motore::raccogli(date::Giorno oggi, Resoconto& r) {
                 const auto g = date::leggi(m.dataPubblicazione);
                 if (g && (!primoIncompleto_ || *g < *primoIncompleto_)) primoIncompleto_ = *g;
             }
+            if (esito.interrotto) throw ErroreTemporaneo(*esito.interrotto);
         } catch (const std::exception& e) {
             // I giorni successivi non si leggono: si va sempre dal più vecchio al più recente.
             r.problemi = true;

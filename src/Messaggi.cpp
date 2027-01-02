@@ -10,8 +10,17 @@ namespace leggibot::messaggi {
 
 namespace {
 
-const std::string NOTA =
-    "Fonte: Normattiva, testo non autentico e gratuito\n<i>Sintesi automatica senza valore legale</i>";
+/**
+ * @brief Compone la nota finale di un messaggio.
+ * @param fonte Da dove viene il testo.
+ * @param cosa "Sintesi automatica" o "Riepilogo automatico".
+ * @return Nota in HTML.
+ */
+std::string nota(const std::string& fonte, const std::string& cosa)
+{
+    return "Fonte: " + testo::escapeHtml(fonte) + ", testo non autentico e gratuito\n<i>" + cosa +
+           " senza valore legale</i>";
+}
 
 std::string link(const std::string& url, const std::string& etichetta) {
     return "<a href=\"" + testo::escapeHtml(url) + "\">" + testo::escapeHtml(etichetta) + "</a>";
@@ -190,7 +199,7 @@ std::string singolo(const Atto& a, const Sintesi& s) {
         m += "Sintesi non disponibile: consulta il testo ufficiale.\n";
     }
     m += "\n<b>In vigore dal:</b> " + escapeHtml(vigore(a)) + "\n";
-    m += link(a.linkUfficiale, "Testo ufficiale in Gazzetta Ufficiale") + "\n\n" + NOTA;
+    m += link(a.linkUfficiale, "Testo ufficiale in Gazzetta Ufficiale") + "\n\n" + nota(a.fonte, "Sintesi automatica");
     return m;
 }
 
@@ -237,11 +246,14 @@ std::string voceRiepilogo(const std::string& url, const std::string& titolo, con
 
 std::vector<Riepilogo> riepiloghi(const std::vector<Atto>& atti, std::size_t limite) {
     std::vector<std::pair<std::string, std::string>> voci;
+    std::string fonti;
+    for (const auto& a : atti)
+        if (!testo::contiene(fonti, a.fonte)) fonti += (fonti.empty() ? "" : " e ") + a.fonte;
     // Il tema manca: nel riepilogo gli atti non sono riassunti.
     for (const auto& a : atti)
         voci.emplace_back(a.codice, voceRiepilogo(a.linkUfficiale, intestazioneAtto(a), a.titolo, hashtagAtto(a)));
     return raggruppa(voci, "<b>Riepilogo: " + std::to_string(atti.size()) + " nuovi atti</b>",
-                     "Fonte: Normattiva, testo non autentico e gratuito\n<i>Riepilogo automatico senza valore legale</i>",
+                     nota(fonti, "Riepilogo automatico"),
                      limite);
 }
 

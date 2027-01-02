@@ -18,6 +18,30 @@ struct AttoMancante {
 struct EsitoRaccolta {
     std::vector<Atto> atti;
     std::vector<AttoMancante> mancanti;
+    // Se c'è, l'elenco degli atti potrebbe non essere completo: il periodo va riletto.
+    std::optional<std::string> interrotto;
+};
+
+/**
+ * @brief Seconda fonte, usata per i singoli atti che la principale non riesce a dare.
+ */
+class IRiservaAtti
+{
+public:
+virtual ~IRiservaAtti() = default;
+
+/**
+ * @brief Scarica un atto completo; lancia un'eccezione se non è possibile.
+ * @param m Codice redazionale e data di pubblicazione.
+ * @return Atto con il testo.
+ */
+virtual Atto scaricaAtto(const AttoMancante& m) = 0;
+
+/**
+ * @brief Elenca solo gli ultimi atti pubblicati.
+ * @return Codici e date.
+ */
+virtual std::vector<AttoMancante> elencoRecente() = 0;
 };
 
 // Un'esportazione chiesta alla fonte e non ancora ritirata.

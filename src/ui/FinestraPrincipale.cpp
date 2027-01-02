@@ -333,7 +333,7 @@ Fl_Group* FinestraPrincipale::creaPaginaLeggi(int x, int y, int w, int h) {
     prova_ = pulsante(170, "Prova senza inviare",
                       "Raccoglie e riassume le nuove leggi e mostra i messaggi nel registro");
     raccogli_ = pulsante(130, "Solo raccolta", "Scarica le nuove leggi senza riassumerle");
-    verifica_ = pulsante(170, "Verifica collegamenti", "Controlla Normattiva, IA e Telegram senza inviare nulla");
+    verifica_ = pulsante(170, "Verifica collegamenti", "Controlla Normattiva, Gazzetta, IA e Telegram senza inviare nulla");
     ferma_ = pulsante(90, "Ferma", "Interrompe il lavoro in corso: riprenderà da dove è arrivato");
     fila->resizable(new Fl_Box(px, y, x + larga - px, H));
     fila->end();

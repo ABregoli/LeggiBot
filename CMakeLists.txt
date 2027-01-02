@@ -54,6 +54,7 @@ add_library(leggibot_core STATIC
   src/Pubblicatore.cpp
   src/Regioni.cpp
   src/Registro.cpp
+  src/RiservaGazzetta.cpp
   src/ServerLlama.cpp
   src/Sintetizzatore.cpp
   src/Testo.cpp
@@ -122,6 +123,7 @@ add_executable(leggibot_test
   tests/test_calendario.cpp
   tests/test_fonte.cpp
   tests/test_gazzetta.cpp
+  tests/test_riserva.cpp
   tests/test_motore.cpp
   tests/test_rete.cpp
   tests/test_server.cpp

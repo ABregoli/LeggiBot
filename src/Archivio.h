@@ -93,6 +93,10 @@ private:
     void creaSchema();
     void aggiungiTabelleGazzetta(const std::filesystem::path& file);
     void aggiungiCodaGazzetta();
+    /**
+     * @brief Porta il database alla versione 4, con la fonte del testo di ogni legge.
+     */
+    void aggiungiFonte();
     sqlite3* db_ = nullptr;
 };
 

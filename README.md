@@ -3,7 +3,7 @@
 Raccoglie le nuove leggi italiane, le riassume con un'IA che gira sul tuo PC e le pubblica su un canale Telegram.
 Il programma parte, lavora e si chiude. Se il PC è rimasto spento, al riavvio recupera gli arretrati.
 
-- **Fonte:** API Open Data di [Normattiva](https://dati.normattiva.it), licenza CC BY 4.0
+- **Fonte:** API Open Data di [Normattiva](https://dati.normattiva.it), licenza CC BY 4.0. Di riserva il sito della [Gazzetta Ufficiale](https://www.gazzettaufficiale.it)
 - **Atti:** leggi, decreti-legge e decreti legislativi
 - **Sistema:** Windows 10 o 11 a 64 bit
 
@@ -55,7 +55,7 @@ LeggiBot.exe --verifica
 LeggiBot.exe --prova
 ```
 
-Il primo comando controlla Normattiva, IA e Telegram, compreso se il bot può pubblicare sul canale. Il secondo fa tutto, ma stampa i messaggi a schermo senza inviarli.
+Il primo comando controlla Normattiva, Gazzetta Ufficiale, IA e Telegram, compreso se il bot può pubblicare sul canale. Il secondo fa tutto, ma stampa i messaggi a schermo senza inviarli.
 
 ## Interfaccia grafica
 
@@ -159,7 +159,9 @@ Nei percorsi usa `/` oppure `\\`.
 - **Nessun duplicato:** ogni atto è riconosciuto dal codice redazionale. Unica eccezione: se il PC si spegne nell'istante tra l'invio e la conferma di Telegram, quel messaggio può ripetersi.
 - **Più di 10 arretrati:** parte solo il riepilogo con titoli e link, senza sintesi singole.
 - **"Da verificare":** compare quando un importo, una data, una percentuale o un altro numero della sintesi non si trova nel testo originale. Non garantisce che il resto sia corretto.
-- **Normattiva lenta:** i testi vengono preparati dal suo server, che a volte impiega più di 10 minuti. LeggiBot allora ricorda la richiesta e la ritira al prossimo avvio, entro 24 ore. Intanto gli altri invii proseguono.
+- **Normattiva lenta:** i testi vengono preparati dal suo server, che a volte impiega più di 10 minuti. LeggiBot aspetta 3 minuti, poi prende il testo dal sito della Gazzetta Ufficiale: tre richieste distanziate per ogni legge. Il messaggio indica "Fonte: Gazzetta Ufficiale" e la legge non viene ripetuta quando arriva anche da Normattiva.
+- **Testo solo nel PDF:** se una parte della legge è pubblicata solo in formato grafico, come le tabelle della legge di bilancio, la riserva non si usa, perché il riassunto sarebbe su un testo incompleto. LeggiBot ricorda la richiesta fatta a Normattiva e la ritira al prossimo avvio, entro 24 ore.
+- **Normattiva non risponde affatto:** si leggono le leggi dell'ultimo numero della Gazzetta. Il periodo resta aperto e viene ricontrollato all'avvio successivo, così non si perdono quelle dei numeri precedenti.
 - **IA spenta:** nessun atto va perso e nessun tentativo viene consumato.
 - **Log:** in `log/leggibot.log`, con rotazione. Il token e la chiave dell'IA non vi compaiono mai.
 
@@ -229,6 +231,7 @@ Senza preset, per esempio aprendo la cartella in Visual Studio, CMake usa da sol
 | `Motore` | Recupero, stati e avanzamento della data |
 | `DivisoreTesto`, `Sintetizzatore`, `Verificatore` | Divisione, sintesi e controllo dei numeri |
 | `Calendario` | Ordine per entrata in vigore e decorrenze particolari |
+| `IRiservaAtti`, `RiservaGazzetta` | Testo delle leggi dalla Gazzetta quando Normattiva è in ritardo |
 | `FonteGazzetta`, `Regioni`, `Comuni`, `InvioGazzetta` | Sommari della Gazzetta, regione degli atti e invio |
 | `ui/`, `Processo`, `ServerLlama` | Interfaccia grafica e avvio di llama-server |
 | `Messaggi`, `Pubblicatore` | Messaggi e invio, oppure stampa in prova |

@@ -157,7 +157,7 @@ TEST_CASE("gazzetta: un database della versione precedente si aggiorna senza per
     }
     sqlite3* s = nullptr;
     REQUIRE(sqlite3_open(versoUtf8(file).c_str(), &s) == SQLITE_OK);
-    REQUIRE(sqlite3_exec(s, "DROP TABLE coda_gazzetta; DROP TABLE regione_gazzetta; DROP TABLE voce_gazzetta; DROP TABLE numero_gazzetta;"
+    REQUIRE(sqlite3_exec(s, "ALTER TABLE atto DROP COLUMN fonte; DROP TABLE coda_gazzetta; DROP TABLE regione_gazzetta; DROP TABLE voce_gazzetta; DROP TABLE numero_gazzetta;"
                             "PRAGMA user_version=1", nullptr, nullptr, nullptr) == SQLITE_OK);
     sqlite3_close(s);
 

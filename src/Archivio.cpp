@@ -136,6 +136,7 @@ Archivio::Archivio(const std::filesystem::path& file) {
         creaSchema();
         aggiungiTabelleGazzetta(file);
         aggiungiCodaGazzetta();
+        aggiungiFonte();
     } catch (...) {
         sqlite3_close(db_);
         throw;
@@ -153,8 +154,8 @@ void Archivio::creaSchema() {
     v.riga();
     const auto versione = v.intero(0);
     v.esegui();
-    if (versione >= 1 && versione <= 3) return;
-    if (versione > 3) throw std::runtime_error("database creato da una versione più recente di LeggiBot");
+    if (versione >= 1 && versione <= 4) return;
+    if (versione > 4) throw std::runtime_error("database creato da una versione più recente di LeggiBot");
 
     Transazione t(db_);
     esegui(R"sql(
@@ -344,6 +345,28 @@ void Archivio::aggiungiCodaGazzetta() {
     t.conferma();
 }
 
+// Versione 4: da dove viene il testo di ogni legge. Quelle già presenti vengono da Normattiva.
+void Archivio::aggiungiFonte()
+{
+    const auto versione = [&]
+    {
+        Comando v(db_, "PRAGMA user_version");
+        v.riga();
+        return v.intero(0);
+    };
+    if(versione() >= 4)
+    {
+        return;
+    }
+    Transazione t(db_);
+    if(versione() >= 4)
+    {
+        return;  // nel frattempo ci ha pensato un altro processo
+    }
+    esegui("ALTER TABLE atto ADD COLUMN fonte TEXT NOT NULL DEFAULT 'Normattiva'; PRAGMA user_version = 4;");
+    t.conferma();
+}
+
 std::vector<VoceGazzetta> Archivio::gazzettaDaInviare(const std::string& serie) const {
     // Leggi, decreti-legge e decreti legislativi arrivano da Normattiva, con il riassunto.
     Comando c(db_, (std::string(SELEZIONE_GAZZETTA) +
@@ -433,10 +456,10 @@ bool Archivio::aggiungi(const Atto& a) {
     const auto ora = date::adessoUtc();
     Comando c(db_,
               "INSERT INTO atto (codice,tipo,numero,data_atto,titolo,data_pubblicazione,data_vigore,urn,"
-              "link_ufficiale,link_normattiva,scaricato_il,aggiornato_il) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) "
+              "link_ufficiale,link_normattiva,scaricato_il,aggiornato_il,fonte) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) "
               "ON CONFLICT DO NOTHING");
     c.con(a.codice).con(a.tipo).con(a.numero).con(a.dataAtto).con(a.titolo).con(a.dataPubblicazione);
-    c.con(a.dataVigore).con(a.urn).con(a.linkUfficiale).con(a.linkNormattiva).con(ora).con(ora).esegui();
+    c.con(a.dataVigore).con(a.urn).con(a.linkUfficiale).con(a.linkNormattiva).con(ora).con(ora).con(a.fonte).esegui();
     if (sqlite3_changes(db_) == 0) return false;
 
     long long ordine = 0;
@@ -450,7 +473,7 @@ bool Archivio::aggiungi(const Atto& a) {
 std::optional<Atto> Archivio::leggi(const std::string& codice) const {
     Comando c(db_,
               "SELECT codice,tipo,numero,data_atto,titolo,data_pubblicazione,data_vigore,urn,link_ufficiale,"
-              "link_normattiva FROM atto WHERE codice=?");
+              "link_normattiva,fonte FROM atto WHERE codice=?");
     c.con(codice);
     if (!c.riga()) return std::nullopt;
     Atto a;
@@ -464,6 +487,7 @@ std::optional<Atto> Archivio::leggi(const std::string& codice) const {
     a.urn = c.testo(7);
     a.linkUfficiale = c.testo(8);
     a.linkNormattiva = c.testo(9);
+    a.fonte = c.testo(10);
     Comando p(db_, "SELECT genere,etichetta,rubrica,testo FROM parte_atto WHERE codice_atto=? ORDER BY ordine");
     p.con(codice);
     while (p.riga()) a.parti.push_back({p.testo(0), p.testo(1), p.testo(2), p.testo(3)});
