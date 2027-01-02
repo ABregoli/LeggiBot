@@ -200,6 +200,7 @@ int esegui(const std::vector<std::string>& argomenti, const std::filesystem::pat
     PoliticaTentativi tentativi;
     tentativi.massimo = c.tentativiRete;
     FonteNormattiva fonte(http, tentativi, pausaReale, std::chrono::seconds(c.attesaEsportazioneSecondi));
+    fonte.ricorda(db);
     SintetizzatoreLlama ia(http, c, tentativi, pausaReale, chiaveIa);
     PubblicatoreTelegram telegram(http, token, c.canale, tentativi, pausaReale);
     PubblicatoreSchermo schermo(std::cout);

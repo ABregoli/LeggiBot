@@ -589,6 +589,30 @@ std::optional<date::Giorno> Archivio::ultimaDataCompletata() const {
     return date::leggi(c.testo(0));
 }
 
+bool Archivio::conosce(const std::string& codice) const {
+    Comando c(db_, "SELECT 1 FROM atto WHERE codice=?");
+    c.con(codice);
+    return c.riga();
+}
+
+std::optional<EsportazioneSospesa> Archivio::esportazioneSospesa() const {
+    Comando c(db_, "SELECT valore FROM stato_programma WHERE chiave='esportazione_sospesa'");
+    if (!c.riga()) return std::nullopt;
+    std::istringstream s(c.testo(0));
+    EsportazioneSospesa e;
+    if (!(s >> e.gettone >> e.da >> e.a >> e.chiesta)) return std::nullopt;
+    return e;
+}
+
+void Archivio::salvaEsportazione(const std::optional<EsportazioneSospesa>& e) {
+    if (!e) {
+        Comando(db_, "DELETE FROM stato_programma WHERE chiave='esportazione_sospesa'").esegui();
+        return;
+    }
+    Comando(db_, "INSERT OR REPLACE INTO stato_programma (chiave,valore) VALUES ('esportazione_sospesa',?)")
+        .con(e->gettone + " " + e->da + " " + e->a + " " + std::to_string(e->chiesta)).esegui();
+}
+
 void Archivio::impostaUltimaDataCompletata(date::Giorno g) {
     Comando(db_, "INSERT OR REPLACE INTO stato_programma (chiave,valore) VALUES ('ultima_data_completata',?)")
         .con(date::iso(g)).esegui();

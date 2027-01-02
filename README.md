@@ -159,6 +159,7 @@ Nei percorsi usa `/` oppure `\\`.
 - **Nessun duplicato:** ogni atto è riconosciuto dal codice redazionale. Unica eccezione: se il PC si spegne nell'istante tra l'invio e la conferma di Telegram, quel messaggio può ripetersi.
 - **Più di 10 arretrati:** parte solo il riepilogo con titoli e link, senza sintesi singole.
 - **"Da verificare":** compare quando un importo, una data, una percentuale o un altro numero della sintesi non si trova nel testo originale. Non garantisce che il resto sia corretto.
+- **Normattiva lenta:** i testi vengono preparati dal suo server, che a volte impiega più di 10 minuti. LeggiBot allora ricorda la richiesta e la ritira al prossimo avvio, entro 24 ore. Intanto gli altri invii proseguono.
 - **IA spenta:** nessun atto va perso e nessun tentativo viene consumato.
 - **Log:** in `log/leggibot.log`, con rotazione. Il token e la chiave dell'IA non vi compaiono mai.
 

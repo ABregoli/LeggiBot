@@ -137,3 +137,76 @@ TEST_CASE("normattiva: nessuna esportazione se non ci sono atti, errore se il se
     h.risposta = [](const RichiestaHttp&) { return RispostaHttp{500, "{}", {}}; };
     CHECK_THROWS_AS(f.scarica(giorno("2026-12-25"), giorno("2026-12-25")), ErroreTemporaneo);
 }
+
+TEST_CASE("normattiva: un'esportazione lenta si riprende, gli atti già noti non si riscaricano") {
+    Cartella c;
+    Archivio db(c.percorso / "l.db");
+    HttpFinto h;
+    std::string stato = R"({"stato":1})";
+    int richieste = 0, ritiri = 0, codiceStato = 200;
+    std::string corpoRichiesta;
+    h.risposta = [&](const RichiestaHttp& r) -> RispostaHttp {
+        const auto fine = [&](const char* s) { return r.url.find(s) != std::string::npos; };
+        if (fine("/ricerca/avanzata")) return {200, elenco({{"26G00253", "LEGGE"}}), {}};
+        if (fine("nuova-ricerca")) {
+            corpoRichiesta = r.corpo;
+            return {202, "cfe6ca71-3191-44e4-b81c-e8a953f8647" + std::to_string(++richieste), {}};
+        }
+        if (fine("conferma-ricerca")) return {200, "{}", {}};
+        if (fine("check-status")) return {codiceStato, stato, {}};
+        ++ritiri;
+        return {200, zip({{"x/26G00253.json", attoJson("26G00253")}}), {}};
+    };
+    const auto scarica = [&] {
+        // Ogni volta una fonte nuova: come un nuovo avvio del programma.
+        FonteNormattiva f(h, {}, [](std::chrono::seconds) {}, std::chrono::seconds(60));
+        f.ricorda(db);
+        return f.scarica(giorno("2026-12-18"), giorno("2026-12-25"));
+    };
+    CHECK_THROWS_AS(scarica(), ErroreTemporaneo);
+    REQUIRE(db.esportazioneSospesa());
+    CHECK(testo::contiene(corpoRichiesta, "2026-12-21T00"));  // solo il giorno dell'atto nuovo
+    CHECK_FALSE(testo::contiene(corpoRichiesta, "2026-12-18T00"));
+    CHECK_THROWS_AS(scarica(), ErroreTemporaneo);
+    CHECK(richieste == 1);
+    // Un blocco momentaneo del sito non fa perdere l'esportazione.
+    codiceStato = 409;
+    CHECK_THROWS_AS(scarica(), ErroreTemporaneo);
+    CHECK(db.esportazioneSospesa());
+    codiceStato = 200;
+
+    stato = R"({"stato":3})";
+    const auto e = scarica();
+    REQUIRE(e.atti.size() == 1);
+    CHECK(richieste == 1);
+    CHECK(ritiri == 1);
+    CHECK_FALSE(db.esportazioneSospesa());
+
+    db.aggiungi(e.atti[0]);
+    const auto dopo = scarica();
+    CHECK(dopo.atti.empty());
+    CHECK(dopo.mancanti.empty());
+    CHECK(richieste == 1);
+}
+
+TEST_CASE("normattiva: un'esportazione sospesa fallita o vecchia si richiede da capo") {
+    Cartella c;
+    Archivio db(c.percorso / "l.db");
+    HttpFinto h;
+    h.risposta = [&](const RichiestaHttp& r) -> RispostaHttp {
+        const auto fine = [&](const char* s) { return r.url.find(s) != std::string::npos; };
+        if (fine("/ricerca/avanzata")) return {200, elenco({{"26G00253", "LEGGE"}}), {}};
+        if (fine("nuova-ricerca")) return {202, "aaaa", {}};
+        if (fine("conferma-ricerca")) return {200, "{}", {}};
+        if (fine("check-status/bbbb")) return {404, "{}", {}};
+        if (fine("check-status")) return {303, "", {}};
+        return {200, zip({{"x/26G00253.json", attoJson("26G00253")}}), {}};
+    };
+    for (const long long chiesta : {4000000000LL, 1LL}) {  // recente ma sconosciuta al server, poi troppo vecchia
+        db.salvaEsportazione(EsportazioneSospesa{"bbbb", "2026-12-20", "2026-12-22", chiesta});
+        FonteNormattiva f(h, {}, [](std::chrono::seconds) {}, std::chrono::seconds(60));
+        f.ricorda(db);
+        CHECK(f.scarica(giorno("2026-12-18"), giorno("2026-12-25")).atti.size() == 1);
+        CHECK_FALSE(db.esportazioneSospesa());
+    }
+}

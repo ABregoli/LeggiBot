@@ -1,6 +1,7 @@
 #include "FonteNormattiva.h"
 
 #include <algorithm>
+#include <chrono>
 #include <tuple>
 
 #include "ArchivioZip.h"
@@ -52,6 +53,24 @@ std::optional<std::string> leggiVigore(const std::string& nota) {
 std::string pulisciTitolo(std::string t, const std::string& codice) {
     t = testo::compatta(testo::sostituisci(std::move(t), "(" + codice + ")", ""));
     return t;
+}
+
+}  // namespace
+
+namespace {
+
+// Gli errori che riguardano il gettone: gli altri, come un blocco del sito, possono passare da soli.
+bool gettonePerso(int stato) { return stato == 400 || stato == 404 || stato == 410; }
+
+// Le parole di Normattiva, es. "Ricerca confermata in attesa di elaborazione".
+std::string descrizione(const Oggetto::Ptr& o) {
+    const auto d = testo::compatta(json::stringa(o, "descrizioneStato"));
+    return d.empty() ? "" : ": " + testo::accorcia(d, 120);
+}
+
+[[noreturn]] void rifiutata(const std::string& cosa, int stato) {
+    throw ErroreTemporaneo("Normattiva, " + cosa + ": risposta HTTP " + std::to_string(stato) +
+                           (stato == 403 || stato == 409 ? ", richiesta bloccata dal sito: riprovo al prossimo avvio" : ""));
 }
 
 }  // namespace
@@ -113,7 +132,7 @@ std::vector<AttoMancante> FonteNormattiva::elenca(const std::string& da, const s
     return r;
 }
 
-std::string FonteNormattiva::esporta(const std::string& da, const std::string& a) {
+std::string FonteNormattiva::chiediEsportazione(const std::string& da, const std::string& a) {
     // Versione ORIGINARIA ("O"): il dettaglio del singolo atto non dà il testo
     // finché l'atto non è in vigore.
     Oggetto::Ptr filtro = new Oggetto;
@@ -139,23 +158,68 @@ std::string FonteNormattiva::esporta(const std::string& da, const std::string& a
     if (conferma.stato != 200 && conferma.stato != 202)
         throw ErroreTemporaneo("Normattiva, conferma esportazione: risposta HTTP " + std::to_string(conferma.stato));
 
+    return gettone;
+}
+
+std::optional<std::string> FonteNormattiva::ritira(const std::string& gettone) {
     const std::chrono::seconds passo(5);
     for (std::chrono::seconds trascorso(0);; trascorso += passo) {
         const auto stato = chiama("GET", "/ricerca-asincrona/check-status/" + gettone);
         if (stato.stato == 303) break;
-        if (stato.stato != 200 && stato.stato != 202)
-            throw ErroreTemporaneo("Normattiva, stato esportazione: risposta HTTP " + std::to_string(stato.stato));
-        const int s = json::intero(json::oggetto(stato.corpo), "stato", -1);
+        if (stato.stato != 200 && stato.stato != 202) {
+            if (!gettonePerso(stato.stato)) rifiutata("stato esportazione", stato.stato);
+            registro::avviso("Normattiva, stato esportazione: risposta HTTP " + std::to_string(stato.stato));
+            return std::nullopt;
+        }
+        const auto o = json::oggetto(stato.corpo);
+        const int s = json::intero(o, "stato", -1);
         if (s == 3) break;
-        if (s == 4 || s == 5) throw ErroreTemporaneo("Normattiva non è riuscita a preparare l'esportazione");
-        if (trascorso >= attesaEsportazione_) throw ErroreTemporaneo("Normattiva: esportazione non pronta in tempo");
+        if (s == 4 || s == 5) {
+            registro::avviso("Normattiva non è riuscita a preparare l'esportazione (stato " + std::to_string(s) + ")");
+            return std::nullopt;
+        }
+        if (trascorso >= attesaEsportazione_)
+            throw ErroreTemporaneo("Normattiva non ha ancora preparato i testi dopo " +
+                                   std::to_string(attesaEsportazione_.count() / 60) + " minuti (stato " +
+                                   std::to_string(s) + descrizione(o) + ")" +
+                                   (memoria_ ? ": li ritiro al prossimo avvio, senza richiederli da capo" : ""));
         pausa_(passo);
     }
 
     auto file = chiama("GET", "/collections/download/collection-asincrona/" + gettone);
-    if (file.stato != 200)
-        throw ErroreTemporaneo("Normattiva, scaricamento: risposta HTTP " + std::to_string(file.stato));
+    if (file.stato != 200) {
+        if (!gettonePerso(file.stato)) rifiutata("scaricamento", file.stato);
+        registro::avviso("Normattiva, scaricamento: risposta HTTP " + std::to_string(file.stato));
+        return std::nullopt;
+    }
     return std::move(file.corpo);
+}
+
+std::string FonteNormattiva::esporta(const std::string& da, const std::string& a) {
+    const auto adesso = std::chrono::duration_cast<std::chrono::seconds>(
+                            std::chrono::system_clock::now().time_since_epoch()).count();
+    const auto dimentica = [&] {
+        if (memoria_) memoria_->salvaEsportazione(std::nullopt);
+    };
+    // Prima si prova a ritirare quella lasciata in sospeso: una richiesta nuova tornerebbe in fondo alla coda.
+    if (const auto s = memoria_ ? memoria_->esportazioneSospesa() : std::nullopt) {
+        constexpr long long UN_GIORNO = 24 * 3600;
+        // Basta che copra una parte del periodo: gli altri atti restano mancanti e si chiedono dopo.
+        if (adesso - s->chiesta < UN_GIORNO && s->da <= a && s->a >= da) {
+            registro::info("Normattiva: riprendo l'esportazione già richiesta");
+            const auto file = ritira(s->gettone);
+            dimentica();
+            if (file) return *file;
+        } else {
+            dimentica();
+        }
+    }
+    const auto gettone = chiediEsportazione(da, a);
+    if (memoria_) memoria_->salvaEsportazione(EsportazioneSospesa{gettone, da, a, adesso});
+    const auto file = ritira(gettone);
+    dimentica();
+    if (!file) throw ErroreTemporaneo("Normattiva: esportazione non riuscita");
+    return *file;
 }
 
 Atto FonteNormattiva::interpreta(const std::string& contenuto) {
@@ -201,9 +265,18 @@ EsitoRaccolta FonteNormattiva::scarica(date::Giorno da, date::Giorno a) {
     const auto dal = date::iso(da), al = date::iso(a);
     // L'elenco serve anche a controllare che l'esportazione sia completa.
     esito.mancanti = elenca(dal, al);
+    // Gli ultimi giorni si ricontrollano sempre: se non c'è nulla di nuovo basta l'elenco.
+    if (memoria_) std::erase_if(esito.mancanti, [&](const auto& m) { return memoria_->conosce(m.codice); });
     if (esito.mancanti.empty()) return esito;
 
-    for (const auto& [nome, contenuto] : leggiZip(esporta(dal, al))) {
+    // Si chiedono solo i giorni con atti nuovi: l'esportazione è più piccola.
+    const auto [primo, ultimo] = std::minmax_element(
+        esito.mancanti.begin(), esito.mancanti.end(),
+        [](const auto& x, const auto& y) { return x.dataPubblicazione < y.dataPubblicazione; });
+    const auto inizio = primo->dataPubblicazione, fine = ultimo->dataPubblicazione;
+    registro::info("Normattiva: chiedo il testo di " + std::to_string(esito.mancanti.size()) + " atti nuovi");
+
+    for (const auto& [nome, contenuto] : leggiZip(esporta(inizio, fine))) {
         if (!testo::minuscolo(nome).ends_with(".json")) continue;
         try {
             auto atto = interpreta(contenuto);

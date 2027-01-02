@@ -1,5 +1,6 @@
 // Interfaccia della fonte degli atti: per cambiare fonte basta una nuova implementazione.
 #pragma once
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -17,6 +18,21 @@ struct AttoMancante {
 struct EsitoRaccolta {
     std::vector<Atto> atti;
     std::vector<AttoMancante> mancanti;
+};
+
+// Un'esportazione chiesta alla fonte e non ancora ritirata.
+struct EsportazioneSospesa {
+    std::string gettone, da, a;
+    long long chiesta = 0;  // secondi dal 1970
+};
+
+// Ciò che la fonte ricorda tra un'esecuzione e l'altra.
+class IMemoriaFonte {
+public:
+    virtual ~IMemoriaFonte() = default;
+    virtual bool conosce(const std::string& codice) const = 0;  // atto già scaricato
+    virtual std::optional<EsportazioneSospesa> esportazioneSospesa() const = 0;
+    virtual void salvaEsportazione(const std::optional<EsportazioneSospesa>& e) = 0;  // vuota: la dimentica
 };
 
 class IFonteAtti {

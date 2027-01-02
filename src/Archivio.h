@@ -8,6 +8,7 @@
 
 #include "Date.h"
 #include "FonteGazzetta.h"
+#include "IFonteAtti.h"
 #include "Modelli.h"
 
 struct sqlite3;
@@ -32,7 +33,7 @@ struct FiltroGazzetta {
     std::string serie, tipo, regione;
 };
 
-class Archivio : public IMemoriaBlocchi {
+class Archivio : public IMemoriaBlocchi, public IMemoriaFonte {
 public:
     explicit Archivio(const std::filesystem::path& file);
     ~Archivio() override;
@@ -67,6 +68,10 @@ public:
     void salvaBlocco(const std::string& codice, const std::string& impronta, const std::string& testo) override;
 
     Conteggi conteggi() const;
+
+    bool conosce(const std::string& codice) const override;
+    std::optional<EsportazioneSospesa> esportazioneSospesa() const override;
+    void salvaEsportazione(const std::optional<EsportazioneSospesa>& e) override;
 
     // Sommari della Gazzetta: separati dagli atti, non vengono né riassunti né inviati.
     struct EsitoGazzetta {
