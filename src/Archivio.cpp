@@ -1,5 +1,6 @@
 #include "Archivio.h"
 
+#include <fstream>
 #include <algorithm>
 #include <sqlite3.h>
 
@@ -515,6 +516,20 @@ std::vector<std::string> Archivio::inSospeso() const {
     std::vector<std::string> r;
     while (c.riga()) r.push_back(c.testo(0));
     return r;
+}
+
+unsigned long Archivio::contatoreModifiche(const std::filesystem::path& file)
+{
+    // Byte 24-27 dell'intestazione: https://www.sqlite.org/fileformat.html#file_change_counter
+    std::ifstream f(file, std::ios::binary);
+    unsigned char b[4]{};
+    f.seekg(24);
+    if(!f.read(reinterpret_cast<char*>(b), sizeof b))
+    {
+        return 0;
+    }
+    return (static_cast<unsigned long>(b[0]) << 24) | (static_cast<unsigned long>(b[1]) << 16) |
+           (static_cast<unsigned long>(b[2]) << 8) | b[3];
 }
 
 std::vector<std::string> Archivio::elenco(int massimo) const {

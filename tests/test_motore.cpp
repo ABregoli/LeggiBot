@@ -209,3 +209,17 @@ TEST_CASE("Telegram fermo: le sintesi restano salvate, il messaggio rifiutato no
     CHECK(b.canale.messaggi.size() == 2);
     CHECK(b.ia.riassunti.size() == 2);
 }
+
+TEST_CASE("archivio: il contatore segnala le modifiche fatte da un altro programma")
+{
+    Cartella c;
+    const auto file = c.percorso / "l.db";
+    CHECK(Archivio::contatoreModifiche(file) == 0);
+    Archivio db(file);
+    const auto prima = Archivio::contatoreModifiche(file);
+    CHECK(prima > 0);
+    CHECK(Archivio(file).elenco(10).empty());  // leggere non conta come modifica
+    CHECK(Archivio::contatoreModifiche(file) == prima);
+    Archivio(file).aggiungi(atto("26G00001", "2026-12-20"));
+    CHECK(Archivio::contatoreModifiche(file) != prima);
+}

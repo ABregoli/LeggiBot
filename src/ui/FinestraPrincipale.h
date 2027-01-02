@@ -70,11 +70,20 @@ private:
 
     void chiedi(const std::vector<std::string>& opzioni, bool serveIa);
     void esegui(const std::vector<std::string>& opzioni);
+    /**
+     * @brief Scarica le leggi nuove all'apertura e poi ogni 4 ore, senza riassumere né inviare.
+     */
+    void raccoltaAutomatica();
+    /**
+     * @brief Aggiorna l'elenco se il database è cambiato, anche per opera di LeggiBot avviato altrove.
+     */
+    void controllaDatabase();
     bool puoInviare();  // canale e token presenti, altrimenti lo spiega
     void invia();
     void inviaGazzetta(int inAttesa);
     void chiudi();
 
+    static const Fl_Timeout_Handler OGNI_MINUTO;
     std::filesystem::path cartella_, config_;
     std::optional<Configurazione> conf_;
     std::vector<std::string> codici_;
@@ -84,6 +93,9 @@ private:
     std::string motivoIa_;
     std::chrono::steady_clock::time_point inizioAvvio_;
     std::string bilancio_;  // riga finale di LeggiBot: atti nuovi, riassunti, inviati
+    unsigned long contatoreDatabase_ = 0;  // stato del database quando è stato letto l'elenco
+    std::optional<std::chrono::steady_clock::time_point> ultimaRaccolta_;
+    bool giaInEsecuzione_ = false;  // LeggiBot è al lavoro fuori da questa finestra
     bool iaFermata_ = false, lavoroFermato_ = false;
     std::vector<std::string> inAttesaDellIa_;  // comando da eseguire quando l'IA è pronta
 

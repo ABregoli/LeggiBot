@@ -65,7 +65,8 @@ Ha l'aspetto di Windows 11 e segue il tema chiaro o scuro scelto in Windows. A s
 
 - **Impostazioni:** canale, motore dell'IA (`llama-server` con modello e contesto, oppure clusterAI con il suo indirizzo) e attesa. Token e chiave restano nelle variabili d'ambiente.
 - **Avvia IA / Ferma IA:** accende e spegne `llama-server`. Se non parte, il motivo compare in alto e nel registro. Chiudendo la finestra si spegne anche l'IA avviata da lì.
-- **Prova senza inviare** e **Invia su Telegram:** se l'IA è spenta la accendono e cominciano quando è pronta. L'invio chiede sempre conferma.
+- **Prova senza inviare** e **Invia su Telegram:** se l'IA è spenta scaricano subito le leggi, intanto la accendono e continuano quando è pronta. L'invio chiede sempre conferma.
+- **Elenco sempre aggiornato:** all'apertura e poi ogni 4 ore la finestra scarica da sola le leggi nuove, senza riassumerle né inviarle. L'elenco segue anche il lavoro di `LeggiBot.exe` avviato dal prompt o dall'Utilità di pianificazione.
 - **Avanzamento:** durante la raccolta si vede il tempo trascorso; se il server non dice quanto ha letto, al posto della percentuale c'è un trattino. Mentre l'IA riassume si vedono legge e parte in corso, percentuale di testo letto, token letti e scritti, velocità e tempo. Il tempo rimanente è una stima e compare dopo il primo riassunto parziale.
 - **Gazzetta:** i sommari della Gazzetta Ufficiale, con ricerca e filtri per serie, tipo e regione. Vedi [Gazzetta Ufficiale](#gazzetta-ufficiale).
 - **Calendario:** le leggi in ordine di entrata in vigore. Prima quelle in arrivo, poi quelle già in vigore, in fondo quelle senza data. La data è quella generale fornita da Normattiva. Se il testo dà ad alcune disposizioni una decorrenza propria, la frase viene riportata com'è.

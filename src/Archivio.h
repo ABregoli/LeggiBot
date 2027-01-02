@@ -48,6 +48,12 @@ public:
     // Codici degli atti non ancora inviati, dal più vecchio al più recente.
     std::vector<std::string> inSospeso() const;
     // Codici di tutti gli atti, dal più recente.
+    /**
+     * @brief Contatore che SQLite aumenta a ogni modifica, anche fatta da un altro programma.
+     * @param file File del database.
+     * @return Valore del contatore, 0 se il file non c'è o non si può leggere.
+     */
+    static unsigned long contatoreModifiche(const std::filesystem::path& file);
     std::vector<std::string> elenco(int massimo) const;
     bool giornoConSospesi(const std::string& data) const;
 

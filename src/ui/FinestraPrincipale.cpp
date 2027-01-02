@@ -219,6 +219,13 @@ private:
     std::vector<Stato> stati_;
 };
 
+// Un controllo al minuto basta: così parte anche dopo la prima configurazione.
+const Fl_Timeout_Handler FinestraPrincipale::OGNI_MINUTO = [](void* p)
+{
+    static_cast<FinestraPrincipale*>(p)->raccoltaAutomatica();
+    Fl::repeat_timeout(60, OGNI_MINUTO, p);
+};
+
 FinestraPrincipale::FinestraPrincipale(std::filesystem::path cartella)
     : Fl_Double_Window(1120, 740, "LeggiBot"), cartella_(std::move(cartella)), config_(cartella_ / "config.json") {
     AB_Toast::window(this);
@@ -290,6 +297,7 @@ FinestraPrincipale::FinestraPrincipale(std::filesystem::path cartella)
     ricarica();
     if (!std::filesystem::exists(config_)) vaiA(voceImpostazioni_);
     controllo_ = std::thread([this] { controllaIa(); });
+    Fl::add_timeout(1, OGNI_MINUTO, this);
 }
 
 void FinestraPrincipale::creaSchedaIa(int x, int y, int w) {
@@ -411,7 +419,7 @@ Fl_Group* FinestraPrincipale::creaPaginaLeggi(int x, int y, int w, int h) {
             f->inAttesaDellIa_.clear();
             f->scrivi("Comando annullato.");
             f->aggiornaComandi();
-            return;
+            if (!f->lavoro_.attivo()) return;
         }
         f->lavoroFermato_ = true;
         f->lavoro_.ferma();
@@ -503,6 +511,7 @@ FinestraPrincipale::~FinestraPrincipale() {
         std::lock_guard l(bloccoCoda);
         coda.clear();
     }
+    Fl::remove_timeout(OGNI_MINUTO, this);
     if (battito_) Fl::remove_timeout(battito_, this);
     AB_Toast::close_all();
     AB_Toast::window(nullptr);
@@ -620,6 +629,8 @@ void FinestraPrincipale::aggiornaElenco() {
     const std::string scelto = riga >= 0 ? codici_[static_cast<std::size_t>(riga)] : "";
     elenco_->svuota();
     codici_.clear();
+    // Prima di leggere: una modifica fatta nel frattempo verrà ripresa al controllo successivo.
+    contatoreDatabase_ = conf_ ? Archivio::contatoreModifiche(conf_->database) : 0;
     situazione_->copy_label("");
     barra_->badge(voceLeggi_, nullptr);
     if (!conf_ || !std::filesystem::exists(conf_->database)) {
@@ -648,6 +659,8 @@ void FinestraPrincipale::aggiornaElenco() {
         elenco_->value(daScegliere);
     } catch (const std::exception& e) {
         scrivi(e.what());
+        // Un elenco vuoto senza spiegazioni sembrerebbe un mancato aggiornamento.
+        situazione_->copy_label(etichetta("Elenco non leggibile: " + std::string(e.what())).c_str());
     }
     mostraAtto();
     if (barra_->value() == voceGazzetta_) gazzetta_->carica();
@@ -702,9 +715,15 @@ void FinestraPrincipale::mostraAtto() {
         }
     }
     const auto [visibile, stile] = conStile(senzaSelettori(html));
-    stileDettaglio_.text(stile.c_str());
-    testoDettaglio_.text(visibile.c_str());
-    dettaglio_->scroll(0, 0);
+    char* prima = testoDettaglio_.text();
+    const bool uguale = visibile == prima;
+    std::free(prima);
+    // Un aggiornamento dell'elenco non deve riportare in cima chi sta leggendo.
+    if (!uguale) {
+        stileDettaglio_.text(stile.c_str());
+        testoDettaglio_.text(visibile.c_str());
+        dettaglio_->scroll(0, 0);
+    }
     linkAttuale_.empty() ? apri_->deactivate() : apri_->activate();
 }
 
@@ -720,7 +739,7 @@ void FinestraPrincipale::aggiornaComandi() {
     server_.attivo() || ia_ != Ia::Pronta ? interruttoreIa_->activate() : interruttoreIa_->deactivate();
     // clusterAI si accende dal suo gestore: qui si può solo spegnere un llama-server rimasto attivo.
     !usaCluster() || server_.attivo() ? interruttoreIa_->show() : interruttoreIa_->hide();
-    if (!inAttesaDellIa_.empty()) attivita_->copy_label("Aspetto che l'IA sia pronta, poi comincio.");
+    if (!inAttesaDellIa_.empty() && !lavoro_.attivo()) attivita_->copy_label("Aspetto che l'IA sia pronta, poi comincio.");
     else if (!lavoro_.attivo()) attivita_->copy_label("");
 
     std::string t;
@@ -892,6 +911,7 @@ void FinestraPrincipale::statoIa(int http) {
         aggiornaComandi();
         tema::barraDelTitolo(*this);
     }
+    controllaDatabase();
     const auto prima = ia_;
     if (http == 200) {
         ia_ = Ia::Pronta;
@@ -913,7 +933,7 @@ void FinestraPrincipale::statoIa(int http) {
         avvisa(AB_Toast::WARNING, "Comando annullato", ia_ == Ia::Errore ? motivoIa_ : "clusterAI ha smesso di rispondere.");
         aggiornaComandi();
     }
-    if (ia_ == Ia::Pronta && !inAttesaDellIa_.empty()) {
+    if (ia_ == Ia::Pronta && !inAttesaDellIa_.empty() && !lavoro_.attivo()) {
         const auto opzioni = std::move(inAttesaDellIa_);
         inAttesaDellIa_.clear();
         esegui(opzioni);
@@ -922,6 +942,8 @@ void FinestraPrincipale::statoIa(int http) {
 
 void FinestraPrincipale::chiedi(const std::vector<std::string>& opzioni, bool serveIa) {
     if (!conf_ || lavoro_.attivo()) return;
+    // Le leggi si scaricano subito: se l'IA non parte, l'elenco è comunque aggiornato.
+    if (serveIa && ia_ != Ia::Pronta) esegui({"--solo-raccolta"});
     if (serveIa && usaCluster() && (portaContesa() || ia_ == Ia::Spenta || ia_ == Ia::Errore)) {
         const std::string motivo =
             portaContesa()       ? "L'IA di LeggiBot occupa la stessa porta: premi Ferma IA, poi avvia clusterAI."
@@ -943,7 +965,11 @@ void FinestraPrincipale::esegui(const std::vector<std::string>& opzioni) {
     for (const auto& o : opzioni)
         if (!o.empty()) argomenti.push_back(o);
     lavoroFermato_ = false;
+    giaInEsecuzione_ = false;
     bilancio_.clear();
+    const auto chiesta = [&](const char* o) { return std::find(opzioni.begin(), opzioni.end(), o) != opzioni.end(); };
+    if (!chiesta("--verifica") && !chiesta("--gazzetta") && !chiesta("--invia-gazzetta"))
+        ultimaRaccolta_ = std::chrono::steady_clock::now();
     try {
         lavoro_.avvia(
             cartella_ / PROGRAMMA, argomenti,
@@ -953,6 +979,7 @@ void FinestraPrincipale::esegui(const std::vector<std::string>& opzioni) {
                     scrivi(r);
                     // Ogni legge riassunta passa subito a "Da inviare" o "Inviata" nella tabella.
                     if (testo::contiene(r, "] Riassumo ") || testo::contiene(r, "] Nuovo atto ")) aggiornaElenco();
+                    if (r.rfind("LeggiBot è già in esecuzione", 0) == 0) giaInEsecuzione_ = true;
                     if (const auto i = r.find("] Fine: "); i != std::string::npos) bilancio_ = r.substr(i + 8);
                     if (!r.empty()) attivita_->copy_label(etichetta(r).c_str());
                 });
@@ -961,11 +988,12 @@ void FinestraPrincipale::esegui(const std::vector<std::string>& opzioni) {
                 nelThreadGrafico([this, codice] {
                     const std::string esito =
                         lavoroFermato_ ? "Interrotto: al prossimo avvio riprende da qui."
+                        : giaInEsecuzione_ ? "LeggiBot è già al lavoro fuori da questa finestra: l'elenco si aggiorna da solo."
                         : codice == 0  ? "Finito."
                         : codice == 2  ? "Fermato: c'è qualcosa da correggere, vedi il registro."
                                        : "Finito con qualche problema, vedi il registro.";
                     scrivi(esito);
-                    avvisa(lavoroFermato_ ? AB_Toast::INFO
+                    avvisa(lavoroFermato_ || giaInEsecuzione_ ? AB_Toast::INFO
                            : codice == 0  ? AB_Toast::SUCCESS
                            : codice == 2  ? AB_Toast::FAILURE
                                           : AB_Toast::WARNING,
@@ -980,6 +1008,26 @@ void FinestraPrincipale::esegui(const std::vector<std::string>& opzioni) {
         scrivi(e.what());
     }
     aggiornaComandi();
+}
+
+void FinestraPrincipale::raccoltaAutomatica()
+{
+    const auto ora = std::chrono::steady_clock::now();
+    const bool recente = ultimaRaccolta_ && ora - *ultimaRaccolta_ < std::chrono::hours(4);
+    if(!conf_ || recente || lavoro_.attivo() || !inAttesaDellIa_.empty())
+    {
+        return;
+    }
+    scrivi("Controllo se ci sono leggi nuove.");
+    esegui({"--solo-raccolta"});
+}
+
+void FinestraPrincipale::controllaDatabase()
+{
+    if(conf_ && Archivio::contatoreModifiche(conf_->database) != contatoreDatabase_)
+    {
+        aggiornaElenco();
+    }
 }
 
 bool FinestraPrincipale::puoInviare() {
