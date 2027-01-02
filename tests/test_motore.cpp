@@ -223,3 +223,93 @@ TEST_CASE("archivio: il contatore segnala le modifiche fatte da un altro program
     Archivio(file).aggiungi(atto("26G00001", "2026-12-20"));
     CHECK(Archivio::contatoreModifiche(file) != prima);
 }
+
+TEST_CASE("Telegram rifiuta sempre un atto: dopo 3 volte si rinuncia e la data avanza")
+{
+    Banco b;
+    b.fonte.atti = {atto("26G00001", "2026-12-18"), atto("26G00002", "2026-12-19")};
+    std::vector<std::string> rifiutati;
+    b.canale.guasto = [&](const std::string& m)
+    {
+        if(testo::contiene(m, "26G00001"))
+        {
+            rifiutati.push_back(m);
+            throw ErroreDati("messaggio rifiutato");
+        }
+    };
+    b.avvia("2026-12-21");
+    b.avvia("2026-12-21");
+    CHECK(b.ultima() == "2026-12-17");
+    CHECK(b.db->conteggi().errori == 1);
+    b.avvia("2026-12-21");
+    REQUIRE(rifiutati.size() == 3);
+    CHECK(testo::contiene(rifiutati[1], "Cambia una regola."));
+    CHECK(testo::contiene(rifiutati[2], "Sintesi non disponibile"));
+    CHECK(b.ultima() == "2026-12-20");
+    CHECK(b.db->inSospeso().empty());
+    CHECK(b.db->rifiutati() == std::vector<std::string>{"26G00001"});
+    CHECK(b.db->conteggi().errori == 0);
+    CHECK(b.db->conteggi().rifiutati == 1);
+    CHECK(b.db->leggiSintesi("26G00001")->disponibile);  // il riassunto resta leggibile
+
+    b.riapri();
+    CHECK_FALSE(b.avvia("2026-12-21").problemi);
+    CHECK(rifiutati.size() == 3);
+    CHECK(b.canale.messaggi.size() == 1);
+}
+
+TEST_CASE("Telegram rifiuta la sintesi: al terzo tentativo escono titolo e link, anche dopo un guasto di rete")
+{
+    Banco b;
+    b.fonte.atti = {atto("26G00001", "2026-12-18")};
+    b.canale.guasto = [](const std::string& m)
+    {
+        if(testo::contiene(m, "Cambia una regola."))
+        {
+            throw ErroreDati("messaggio rifiutato");
+        }
+    };
+    b.avvia("2026-12-21");
+    b.avvia("2026-12-21");
+    const auto rifiuto = b.canale.guasto;
+    b.canale.guasto = [](const std::string&) { throw ErroreTemporaneo("telegram giù"); };
+    b.avvia("2026-12-21");
+    CHECK(b.db->stato("26G00001").tentativi == 2);  // la rete non conta come rifiuto
+    b.canale.guasto = rifiuto;
+    b.avvia("2026-12-21");
+    REQUIRE(b.canale.messaggi.size() == 1);
+    CHECK(testo::contiene(b.canale.messaggi[0], "Sintesi non disponibile"));
+    CHECK(b.ultima() == "2026-12-20");
+}
+
+TEST_CASE("riepilogo rifiutato: gli altri atti partono uno per uno")
+{
+    Banco b;
+    b.conf.sogliaRiepilogo = 2;
+    b.fonte.atti = {atto("26G00001", "2026-12-18"), atto("26G00002", "2026-12-18"), atto("26G00003", "2026-12-19")};
+    b.canale.guasto = [](const std::string& m)
+    {
+        if(testo::contiene(m, "26G00002"))
+        {
+            throw ErroreDati("messaggio rifiutato");
+        }
+    };
+    CHECK(b.avvia("2026-12-21").inviati == 2);
+    CHECK(b.canale.messaggi.size() == 2);
+    CHECK(b.db->inSospeso() == std::vector<std::string>{"26G00002"});
+    CHECK(b.db->stato("26G00002").tentativi == 1);
+}
+
+TEST_CASE("archivio: i fallimenti dell'IA non contano come rifiuti di Telegram")
+{
+    Banco b;
+    b.db->aggiungi(atto("26G00001", "2026-12-18"));
+    for(int i = 0; i < 4; ++i)
+    {
+        b.db->registraErrore("26G00001", Fase::Sintesi, "prova");
+    }
+    CHECK(b.db->stato("26G00001").tentativi == 4);
+    b.db->registraErrore("26G00001", Fase::Invio, "prova");
+    CHECK(b.db->stato("26G00001").tentativi == 1);
+    CHECK(b.db->inSospeso().size() == 1);
+}

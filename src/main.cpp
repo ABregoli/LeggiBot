@@ -83,8 +83,11 @@ void mostraStato(const Archivio& db) {
               << "Scaricati, da riassumere: " << c.scaricati << "\n"
               << "Riassunti, da inviare:    " << c.riassunti << "\n"
               << "Inviati:                  " << c.inviati << "\n"
-              << "In errore:                " << c.errori << "\n";
-    for (const auto& codice : db.inSospeso()) {
+              << "In errore:                " << c.errori << "\n"
+              << "Rifiutati da Telegram:    " << c.rifiutati << "\n";
+    auto daMostrare = db.inSospeso();
+    for (const auto& codice : db.rifiutati()) daMostrare.push_back(codice);
+    for (const auto& codice : daMostrare) {
         const auto a = db.leggi(codice);
         const auto s = db.stato(codice);
         std::cout << "  " << codice << "  " << messaggi::intestazioneAtto(*a) << "  [" << nomeStato(s.stato) << "]"
