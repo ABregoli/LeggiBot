@@ -9,6 +9,8 @@ Il programma parte, lavora e si chiude. Se il PC è rimasto spento, al riavvio r
 
 > Le sintesi sono automatiche e senza valore legale. L'unico testo ufficiale è quello della Gazzetta Ufficiale.
 
+Come funziona il programma dall'interno, con riferimenti al codice: [docs/](docs/README.md).
+
 ## Installazione
 
 1. In GitHub apri **Actions**, scegli l'ultima esecuzione riuscita di "Windows" e scarica `LeggiBot-windows-x64`.
