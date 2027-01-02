@@ -74,7 +74,7 @@ Le risposte negative diventano tipi di errore diversi (funzione `risultato`):
 | 401 o 404 | Configurazione: token sbagliato | Gli invii si fermano |
 | "chat not found", 403, permessi mancanti | Configurazione: canale o permessi | Gli invii si fermano |
 | Rete assente, 429, 5xx dopo i tentativi | Temporaneo | Gli invii si fermano, si riprova la volta dopo |
-| Altro rifiuto | Dati: riguarda quel messaggio | Atto in errore, si passa al successivo |
+| Altro rifiuto | Dati: riguarda quel messaggio | Atto in errore, si passa al successivo. Al massimo 3 volte |
 
 ## Perché non arrivano doppioni
 
@@ -99,7 +99,19 @@ Un atto "inviato" non viene più preso in considerazione. Resta un solo caso pos
 
 Una sintesi già pronta non viene mai rifatta: se manca solo l'invio, si riparte da lì.
 
-**Da sapere:** un messaggio rifiutato per il suo contenuto viene ritentato a ogni avvio, senza un massimo, e intanto tiene ferma la data completata. I `tentativi.sintesi` valgono solo per l'IA.
+## Se Telegram rifiuta un messaggio
+
+Un rifiuto riguarda il contenuto: ripeterlo all'infinito non servirebbe. Si fanno al massimo 3 tentativi (`TENTATIVI_INVIO` in [`Archivio.h`](../src/Archivio.h)), uno per avvio:
+
+| Tentativo | Che cosa parte |
+|---|---|
+| 1 e 2 | Il messaggio normale |
+| 3 | Solo titolo e link, senza sintesi (`Motore::componi`) |
+| Rifiutato anche il terzo | LeggiBot rinuncia: l'atto resta in errore, non viene più inviato e **non tiene più ferma la data** |
+
+Gli atti abbandonati sono elencati da `--stato` e contati nella finestra come "rifiutate da Telegram". Il riassunto resta leggibile, e chi vuole può pubblicarli a mano. Un guasto di rete o un errore di configurazione non conta come rifiuto.
+
+Se viene rifiutato un riepilogo non si sa quale atto sia la causa. `Motore::inviaRiepilogo` invia allora i suoi atti uno per uno, e il rifiuto conta solo per quello che lo riceve di nuovo.
 
 ## In prova
 

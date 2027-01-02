@@ -2,7 +2,7 @@
 
 Questa cartella spiega **come funziona il programma dall'interno**, con riferimenti al codice. Per installarlo e usarlo parti invece dal [README principale](../README.md).
 
-Descrive il codice del commit `27662f0` (2 gennaio 2027).
+Descrive il codice del commit `df330a1` (2 gennaio 2027).
 
 ## Che cosa fa, in breve
 

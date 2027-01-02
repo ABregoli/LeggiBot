@@ -165,6 +165,7 @@ Nei percorsi usa `/` oppure `\\`.
 - **Normattiva lenta:** i testi vengono preparati dal suo server, che a volte impiega più di 10 minuti. LeggiBot aspetta 3 minuti, poi prende il testo dal sito della Gazzetta Ufficiale: tre richieste distanziate per ogni legge. Il messaggio indica "Fonte: Gazzetta Ufficiale" e la legge non viene ripetuta quando arriva anche da Normattiva.
 - **Testo solo nel PDF:** se una parte della legge è pubblicata solo in formato grafico, come le tabelle della legge di bilancio, la riserva non si usa, perché il riassunto sarebbe su un testo incompleto. LeggiBot ricorda la richiesta fatta a Normattiva e la ritira al prossimo avvio, entro 24 ore.
 - **Normattiva non risponde affatto:** si leggono le leggi dell'ultimo numero della Gazzetta. Il periodo resta aperto e viene ricontrollato all'avvio successivo, così non si perdono quelle dei numeri precedenti.
+- **Messaggio rifiutato da Telegram:** si riprova due volte, l'ultima con solo titolo e link. Poi LeggiBot rinuncia e va avanti. `--stato` elenca gli atti rifiutati.
 - **IA spenta:** nessun atto va perso e nessun tentativo viene consumato.
 - **Log:** in `log/leggibot.log`, con rotazione. Il token e la chiave dell'IA non vi compaiono mai.
 

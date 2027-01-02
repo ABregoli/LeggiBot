@@ -87,5 +87,6 @@ Il controllo aggiuntivo di POCO è spento perché rifiutava siti validi quando W
 | "llama-server non disponibile" | IA spenta | Accenderla; nessun atto va perso |
 | "il contesto ... è troppo piccolo" | Meno di 3000 token | Portarlo ad almeno 8192 |
 | "chat not found" | Canale sbagliato | Usare il nome del link pubblico o l'id `-100...` |
+| "rifiutato 3 volte da Telegram" | Il contenuto del messaggio non è accettato | Pubblicarlo a mano, se serve; gli altri atti proseguono |
 | "LeggiBot è già in esecuzione" | Un'altra copia lavora | Aspettare che finisca |
 | "database creato da una versione più recente" | Uno dei due programmi è vecchio | Ricompilare entrambi |

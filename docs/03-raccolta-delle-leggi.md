@@ -129,7 +129,7 @@ Per ogni atto il motore chiama `Archivio::aggiungi`, che restituisce `false` se 
 
 - è **oggi**, perché la Gazzetta può ancora pubblicare;
 - è uguale o successivo a `primoIncompleto_`, cioè la raccolta non era completa;
-- contiene un atto non ancora inviato (`Archivio::giornoConSospesi`).
+- contiene un atto non ancora inviato (`Archivio::giornoConSospesi`). Non contano quelli a cui si è [rinunciato](05-messaggi-e-telegram.md#se-telegram-rifiuta-un-messaggio).
 
 La data non avanza in modalità `--prova`, né con `--solo-raccolta`, che non chiama questa funzione.
 

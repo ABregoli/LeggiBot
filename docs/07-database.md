@@ -63,10 +63,12 @@ stateDiagram-v2
 |---|---|
 | `stato` | `scaricato`, `riassunto`, `inviato`, `errore` |
 | `fase_errore` | Dove è successo: `sintesi` o `invio` |
-| `tentativi` | Fallimenti consecutivi; torna a zero quando la sintesi viene salvata |
+| `tentativi` | Fallimenti nella stessa fase; torna a zero quando la sintesi viene salvata e riparte da 1 se cambia la fase |
 | `ultimo_errore` | Il motivo, mostrato nella finestra e da `--stato` |
 
-`Archivio::inSospeso` restituisce **tutto ciò che non è inviato**, errori compresi: per questo un atto in errore viene sempre ritentato.
+`Archivio::inSospeso` restituisce **tutto ciò che non è inviato**, errori compresi: per questo un atto in errore viene ritentato.
+
+L'unica eccezione sono gli atti rifiutati 3 volte da Telegram: stato `errore`, fase `invio`, almeno 3 tentativi. Non c'è uno stato apposito, li riconosce la condizione `abbandonato` e li elenca `Archivio::rifiutati`.
 
 Se un errore è di invio, la sintesi esiste ancora. Il motore lo capisce cercando la sintesi e non dallo stato.
 
